@@ -118,8 +118,12 @@ add_library(Nexus SHARED
     client/ui/Menu.cpp)
 target_include_directories(Nexus PRIVATE client third_party ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(Nexus PRIVATE imgui minhook d3d11 d3d12 dxgi ws2_32 shell32 ole32 windowscodecs)
-target_compile_definitions(Nexus PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
-target_compile_options(Nexus PRIVATE /W4 /utf-8 /EHa) # /EHa : __try/__except autour des lectures memoire
+target_compile_definitions(Nexus PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+# /EHa : __try/__except autour des lectures memoire.
+# On garde /W4 mais on tait trois categories benignes et tres frequentes dans du code qui
+# jongle avec des adresses/offsets : C4244 (conversion int64->int), C4189 (variable locale
+# non utilisee), C4996 (strncpy & co. "non securises"). Retire-les pour revoir ces avertissements.
+target_compile_options(Nexus PRIVATE /W4 /utf-8 /EHa /wd4244 /wd4189 /wd4996)
 
 # --- Le launcher (application graphique ImGui + DirectX 11) ---------------------
 add_executable(NexusLauncher WIN32

@@ -82,7 +82,14 @@ void Zoom::Update() {
     // Pas de zoom dans le menu Nexus, quand tu tapes dans le chat, ou hors du jeu
     DWORD pid = 0;
     if (HWND fg = GetForegroundWindow()) GetWindowThreadProcessId(fg, &pid);
-    const bool usable = s.zoomEnabled && !Ui::IsMenuOpen() && !ChatOverlay::IsChatOpen() &&
+
+    // Uniquement en JEU (pas dans un ecran : inventaire, pause, coffre, craft...). En plein
+    // gameplay le jeu masque le curseur souris (vue a la souris) ; des qu'un ecran s'ouvre, le
+    // curseur reapparait. On ne zoome donc que lorsque le curseur est masque.
+    CURSORINFO ci; ci.cbSize = sizeof(ci);
+    const bool inGame = GetCursorInfo(&ci) && !(ci.flags & CURSOR_SHOWING);
+
+    const bool usable = s.zoomEnabled && inGame && !Ui::IsMenuOpen() && !ChatOverlay::IsChatOpen() &&
                         pid == GetCurrentProcessId();
 
     const bool down = usable && KeyDown(s.zoomKey);

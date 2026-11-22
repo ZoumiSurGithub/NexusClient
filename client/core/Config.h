@@ -101,6 +101,9 @@ struct Offsets {
     // Occlusion (raycast de blocs, indices vtable) :
     int clientRegionVtIdx = 0x1D;                 // ClientInstance::getRegion() -> BlockSource*
     int bsGetBlockVtIdx   = 0x2;                  // BlockSource::getBlock(BlockPos const&) -> Block*
+    // Mini-map : vraies couleurs des blocs via le NOM du bloc. -1 = inactif -> relief.
+    ptrdiff_t blockLegacyPtr  = 0x68;             // Block -> BlockLegacy* (confirme sur la version actuelle)
+    ptrdiff_t blockLegacyName = 0x98;             // BlockLegacy -> std::string nom ("sand","grass"...)
     // Index vtable de flags booleens surs (detectes par probe) pour classer les entites.
     int vtIsPlayer  = 170;                        // joueur=1
     int vtIsMob     = 94;                         // creature=1
@@ -238,6 +241,41 @@ struct Settings {
     float accentRainbowSpeed = 0.25f;             // tours par seconde (vitesse du defile)
     bool  welcomeMessage = true;                  // message d'accueil a l'arrivee dans un monde/serveur
     bool  devMenuOnBlur = false;                   // dev : garder le menu dessine meme si une autre appli est au premier plan
+
+    // Boussole (bande horizontale N/E/S/W en haut de l'ecran par defaut)
+    bool  compassEnabled = false;
+    float compassX = 10.f, compassY = 10.f;        // position libre (compassAnchor = 0)
+    int   compassAnchor = 2;                        // 2 = haut-centre par defaut
+    float compassMargin = 0.f;
+    float compassHotbarY = 12.f;
+    float compassScale = 1.f;
+    float compassBgAlpha = 1.0f;
+    float compassWidth = 320.f;                     // largeur de la bande (px, avant scale)
+    float compassFov = 120.f;                       // degres visibles de part et d'autre
+    bool  compassShowDegrees = true;                // affiche le cap en degres au centre
+    bool  compassShowInter = true;                  // affiche NE/SE/SO/NO
+
+    // Mini-map (vrai terrain en relief + grille de chunks + entites autour du joueur)
+    bool  minimapEnabled = false;
+    float minimapX = 10.f, minimapY = 10.f;        // position libre (minimapAnchor = 0)
+    int   minimapAnchor = 3;                        // 3 = haut-droite par defaut
+    float minimapMargin = 0.f;
+    float minimapHotbarY = 12.f;
+    float minimapScale = 1.f;
+    float minimapBgAlpha = 1.0f;
+    float minimapSize = 150.f;                      // cote de la carte (px, avant scale)
+    int   minimapRadius = 18;                       // rayon en blocs couvert autour du joueur (plus petit = plus lisible)
+    bool  minimapCircle = true;                     // carte ronde (style Xaero) sinon carree
+    bool  minimapCoords = true;                     // affiche X/Y/Z sous la carte
+    bool  minimapRotate = true;                     // true = selon la vue (tourne), false = nord en haut
+    bool  minimapTerrain = true;                    // rendu du terrain (vraies couleurs des blocs)
+    bool  minimapCaves = true;                      // vue en coupe quand on est sous terre (grottes)
+    bool  minimapGrid = false;                      // grille alignee sur les chunks (desactivee par defaut)
+    bool  minimapEntities = true;                   // marqueurs des mobs/joueurs
+    bool  minimapHeads = true;                      // tetes stylisees (sinon points)
+    bool  minimapPlayers = true;                    // inclure les joueurs
+    bool  minimapAnimals = true;                    // inclure les animaux (passifs)
+    bool  minimapMonsters = true;                   // inclure les monstres (hostiles)
 
     // Capture d'ecran (enregistree dans %APPDATA%\Nexus\screenshots)
     bool  screenshotEnabled = false;

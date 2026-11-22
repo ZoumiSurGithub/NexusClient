@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <unordered_map>
 
 namespace Game {
     enum Slot { Helmet = 0, Chestplate = 1, Leggings = 2, Boots = 3, Held = 4, SlotCount = 5 };
@@ -63,6 +64,25 @@ namespace Game {
     // Ligne de vue : aucun bloc (non-air) entre l'oeil et la cible ? (raycast de blocs)
     // (definie mais plus appelee : occlusion retiree car instable sur cette version de MC)
     bool HasLineOfSight(float ex, float ey, float ez, float tx, float ty, float tz);
+    // Mini-map : hauteur (Y) du bloc de surface le plus haut dans la colonne (x,z),
+    // cherche de yTop vers yBottom (yTop > yBottom). Renvoie false si pas de BlockSource
+    // ou colonne entierement d'air sur l'intervalle. Lecture sure (SEH + VirtualQuery).
+    bool SurfaceHeight(int x, int z, int yTop, int yBottom, int& outY);
+    // Comme SurfaceHeight + couleur de carte du bloc de surface (ImU32, 0 = inconnue -> relief).
+    bool SurfaceColumn(int x, int z, int yTop, int yBottom, int& outY, uint32_t& outColor);
+    // Vue en coupe (grottes) : au niveau playerY, mur plein -> couleur du bloc ; espace ouvert ->
+    // couleur du sol assombrie ; vide profond -> presque noir. outColor toujours != 0 (jamais relief).
+    bool CaveColumn(int x, int z, int playerY, int& outY, uint32_t& outColor);
+
+    // Mini-map (terrain) : echantillonnage fait sur le THREAD DU JEU (sur vis-a-vis des
+    // chunks), lecture au rendu. MinimapSetActive est appele chaque image par le rendu pour
+    // (de)activer le sampler et fixer le rayon ; MinimapSnapshot copie le cache (cle = (x<<32)|z,
+    // valeur = hauteur de surface, ou <=-1000 si colonne sans bloc) pour l'affichage.
+    void MinimapSetActive(bool active, int radiusBlocks);
+    bool MinimapSnapshot(uint64_t& ver, std::unordered_map<long long, int>& outH,
+                         std::unordered_map<long long, uint32_t>& outC);
+    // Derniere position (bloc) du joueur memorisee sur le thread du jeu. false si jamais vue.
+    bool LastPlayerBlock(int& x, int& y, int& z);
     // Diagnostic : teste des index surs pour isSolidBlockingBlock (sol=1/air=0).
     // Categorie d'une entite : 0=autre, 1=joueur, 2=animal, 3=monstre.
     int EntityCategory(void* actor);
@@ -74,6 +94,12 @@ namespace Game {
     bool SetMoveSprint(bool on);
     // Diagnostic : dumpe le MoveInputComponent pour localiser le bit sprintDown.
     void DiagSprint();
+    // Diagnostic mini-map : scanne le bloc sous les pieds pour trouver l'offset de la couleur
+    // de carte (BlockLegacy::mMapColor). Journalise les offsets candidats (4 floats dans [0,1]).
+    void DiagBlockMapColor();
+    // Diagnostic yaw/carte : journalise les sauts de cap (yaw) avec leur contexte. A activer,
+    // rester immobile pendant que la carte tremble, puis desactiver et envoyer Nexus.log.
+    void SetDiagYaw(bool on);
     // Diagnostic : log les chaines (std::string) trouvees dans l'Actor (offset + contenu).
     void DiagEntityStrings(void* actor);
     // Diagnostic : scanne le JOUEUR LOCAL (pseudo connu) pour localiser l'offset du nametag.

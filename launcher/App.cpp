@@ -757,6 +757,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         g_context->ClearRenderTargetView(g_rtv, clear);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
         g_swap->Present(1, 0);  // vsync
+
+        // Au REPOS (pas de telechargement/rafraichissement en cours), on bloque jusqu'a une
+        // entree utilisateur ou 30 ms max, au lieu de redessiner a 60 fps en continu. Le CPU/GPU
+        // retombe quasiment a zero quand le launcher ne fait rien -> gros gain sur petits PC.
+        // Pendant une tache (app.busy), on ne bloque pas pour garder une progression fluide.
+        if (!app.busy && !app.wantRefresh && !app.onlineReady && !app.dlOk)
+            MsgWaitForMultipleObjectsEx(0, nullptr, 30, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     }
 
     if (app.worker.joinable()) app.worker.join();         // attend la fin d'un lancement en cours

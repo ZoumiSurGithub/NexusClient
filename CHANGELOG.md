@@ -2,13 +2,16 @@
 
 Chaque version publiée doit avoir sa section ici **avant** de pousser le tag : c'est ce texte que les joueurs voient dans le launcher au moment de la mise à jour (une ligne par point).
 
-## [0.0.3] - 2026-11-17
+## [0.0.3] - 2026-11-18
 
-- Nouveau module Capture d'écran : appuie sur ta touche au choix et l'image (avec ton HUD) est enregistrée, avec une confirmation à l'écran
-- Captures disponibles aussi bien menu ouvert que fermé, et les raccourcis Windows (Impr. écran, Win+Maj+S) ne sont plus bloqués par le menu
-- Nouveau logo Nexus : dans le launcher, le menu en jeu et l'icône de l'application
-- La version du client s'affiche désormais dans l'en-tête du menu
-- Interface du launcher peaufinée et finitions diverses
+- Nouveau module Boussole : nord/sud/est/ouest et intercardinaux en haut de l'écran, flèche de cap en haut et degrés en bas ; position, taille et champ de vision réglables
+- Nouvelle Mini-carte ronde façon Xaero, vraies couleurs des blocs, qui marche aussi sur les serveurs : vue en coupe des grottes, coordonnées X/Y/Z, orientation selon la vue ou nord en haut, forme ronde ou carrée
+- Têtes des entités façon Minecraft (creeper, zombie, vache, joueur…), avec le choix d'afficher joueurs, monstres et/ou animaux — flèches, items et projectiles ignorés
+- Mini-carte qui suit les blocs cassés/posés et reste stable à l'arrêt (plus de tremblement ni de rotation intempestive)
+- Optimisations de performances importantes pour les petits PC, côté client comme launcher (rendu identique)
+- Nouveau module Capture d'écran : ta touche au choix enregistre l'image avec ton HUD et une confirmation à l'écran, menu ouvert ou fermé, sans bloquer les raccourcis Windows (Impr. écran, Win+Maj+S)
+- Nouveau logo Nexus (launcher, menu en jeu, icône) et version du client affichée dans l'en-tête du menu
+- Corrections de stabilité et finitions diverses de l'interface
 
 ## [0.0.2] - 2026-11-16
 

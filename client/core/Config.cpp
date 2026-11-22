@@ -184,6 +184,8 @@ void Config::LoadOffsets() {
     o.actorNameTag         = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_nametag", 0x19E8));
     o.clientRegionVtIdx    = ReadInt(f.c_str(), L"entities", L"client_region_vtidx", 0x1D);
     o.bsGetBlockVtIdx      = ReadInt(f.c_str(), L"entities", L"bs_getblock_vtidx", 0x2);
+    o.blockLegacyPtr       = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"minimap", L"block_legacy_ptr", 0x68));
+    o.blockLegacyName      = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"minimap", L"blocklegacy_name", 0x98));
     o.vtIsPlayer           = ReadInt(f.c_str(), L"entities", L"vt_isplayer", 170);
     o.vtIsMob              = ReadInt(f.c_str(), L"entities", L"vt_ismob", 94);
     o.vtIsMonster          = ReadInt(f.c_str(), L"entities", L"vt_ismonster", 222);
@@ -359,6 +361,44 @@ void Config::LoadSettings() {
     s.devMenuOnBlur      = ReadInt (f_, L"ui", L"dev_menu_on_blur", s.devMenuOnBlur) != 0;
     s.screenshotEnabled  = ReadInt (f_, L"screenshot", L"enabled", s.screenshotEnabled) != 0;
     s.screenshotKey      = static_cast<int>(ReadInt(f_, L"screenshot", L"key", s.screenshotKey));
+    if (s.screenshotKey == 1 || s.screenshotKey == 2) s.screenshotKey = 0x71;   // clic gauche/droit -> F2 (securite)
+
+    // Boussole
+    s.compassEnabled     = ReadInt (f_, L"compass", L"enabled", s.compassEnabled) != 0;
+    s.compassX           = ReadFloat(f_, L"compass", L"x", s.compassX);
+    s.compassY           = ReadFloat(f_, L"compass", L"y", s.compassY);
+    s.compassAnchor      = static_cast<int>(ReadInt(f_, L"compass", L"anchor", s.compassAnchor));
+    s.compassMargin      = ReadFloat(f_, L"compass", L"margin", s.compassMargin);
+    s.compassHotbarY     = ReadFloat(f_, L"compass", L"hotbar_y", s.compassHotbarY);
+    s.compassScale       = ReadFloat(f_, L"compass", L"scale", s.compassScale);
+    s.compassBgAlpha     = ReadFloat(f_, L"compass", L"bg_transparency", s.compassBgAlpha);
+    s.compassWidth       = ReadFloat(f_, L"compass", L"width", s.compassWidth);
+    s.compassFov         = ReadFloat(f_, L"compass", L"fov", s.compassFov);
+    s.compassShowDegrees = ReadInt (f_, L"compass", L"show_degrees", s.compassShowDegrees) != 0;
+    s.compassShowInter   = ReadInt (f_, L"compass", L"show_inter", s.compassShowInter) != 0;
+
+    // Mini-map
+    s.minimapEnabled     = ReadInt (f_, L"minimap", L"enabled", s.minimapEnabled) != 0;
+    s.minimapX           = ReadFloat(f_, L"minimap", L"x", s.minimapX);
+    s.minimapY           = ReadFloat(f_, L"minimap", L"y", s.minimapY);
+    s.minimapAnchor      = static_cast<int>(ReadInt(f_, L"minimap", L"anchor", s.minimapAnchor));
+    s.minimapMargin      = ReadFloat(f_, L"minimap", L"margin", s.minimapMargin);
+    s.minimapHotbarY     = ReadFloat(f_, L"minimap", L"hotbar_y", s.minimapHotbarY);
+    s.minimapScale       = ReadFloat(f_, L"minimap", L"scale", s.minimapScale);
+    s.minimapBgAlpha     = ReadFloat(f_, L"minimap", L"bg_transparency", s.minimapBgAlpha);
+    s.minimapSize        = ReadFloat(f_, L"minimap", L"size", s.minimapSize);
+    s.minimapRadius      = static_cast<int>(ReadInt(f_, L"minimap", L"radius", s.minimapRadius));
+    s.minimapCircle      = ReadInt (f_, L"minimap", L"circle", s.minimapCircle) != 0;
+    s.minimapCoords      = ReadInt (f_, L"minimap", L"coords", s.minimapCoords) != 0;
+    s.minimapRotate      = ReadInt (f_, L"minimap", L"rotate", s.minimapRotate) != 0;
+    s.minimapTerrain     = ReadInt (f_, L"minimap", L"terrain", s.minimapTerrain) != 0;
+    s.minimapCaves       = ReadInt (f_, L"minimap", L"caves", s.minimapCaves) != 0;
+    s.minimapGrid        = ReadInt (f_, L"minimap", L"grid", s.minimapGrid) != 0;
+    s.minimapEntities    = ReadInt (f_, L"minimap", L"entities", s.minimapEntities) != 0;
+    s.minimapHeads       = ReadInt (f_, L"minimap", L"heads", s.minimapHeads) != 0;
+    s.minimapPlayers     = ReadInt (f_, L"minimap", L"players", s.minimapPlayers) != 0;
+    s.minimapAnimals     = ReadInt (f_, L"minimap", L"animals", s.minimapAnimals) != 0;
+    s.minimapMonsters    = ReadInt (f_, L"minimap", L"monsters", s.minimapMonsters) != 0;
 }
 
 void Config::SaveSettings() {
@@ -463,6 +503,41 @@ void Config::SaveSettings() {
     WriteVal(f_, L"ui", L"dev_menu_on_blur", b(s.devMenuOnBlur));
     WriteVal(f_, L"screenshot", L"enabled", b(s.screenshotEnabled));
     WriteVal(f_, L"screenshot", L"key", n(s.screenshotKey));
+
+    WriteVal(f_, L"compass", L"enabled", b(s.compassEnabled));
+    WriteVal(f_, L"compass", L"x", n(s.compassX));
+    WriteVal(f_, L"compass", L"y", n(s.compassY));
+    WriteVal(f_, L"compass", L"anchor", n(s.compassAnchor));
+    WriteVal(f_, L"compass", L"margin", n(s.compassMargin));
+    WriteVal(f_, L"compass", L"hotbar_y", n(s.compassHotbarY));
+    WriteVal(f_, L"compass", L"scale", n(s.compassScale));
+    WriteVal(f_, L"compass", L"bg_transparency", n(s.compassBgAlpha));
+    WriteVal(f_, L"compass", L"width", n(s.compassWidth));
+    WriteVal(f_, L"compass", L"fov", n(s.compassFov));
+    WriteVal(f_, L"compass", L"show_degrees", b(s.compassShowDegrees));
+    WriteVal(f_, L"compass", L"show_inter", b(s.compassShowInter));
+
+    WriteVal(f_, L"minimap", L"enabled", b(s.minimapEnabled));
+    WriteVal(f_, L"minimap", L"x", n(s.minimapX));
+    WriteVal(f_, L"minimap", L"y", n(s.minimapY));
+    WriteVal(f_, L"minimap", L"anchor", n(s.minimapAnchor));
+    WriteVal(f_, L"minimap", L"margin", n(s.minimapMargin));
+    WriteVal(f_, L"minimap", L"hotbar_y", n(s.minimapHotbarY));
+    WriteVal(f_, L"minimap", L"scale", n(s.minimapScale));
+    WriteVal(f_, L"minimap", L"bg_transparency", n(s.minimapBgAlpha));
+    WriteVal(f_, L"minimap", L"size", n(s.minimapSize));
+    WriteVal(f_, L"minimap", L"radius", n(s.minimapRadius));
+    WriteVal(f_, L"minimap", L"circle", b(s.minimapCircle));
+    WriteVal(f_, L"minimap", L"coords", b(s.minimapCoords));
+    WriteVal(f_, L"minimap", L"rotate", b(s.minimapRotate));
+    WriteVal(f_, L"minimap", L"terrain", b(s.minimapTerrain));
+    WriteVal(f_, L"minimap", L"caves", b(s.minimapCaves));
+    WriteVal(f_, L"minimap", L"grid", b(s.minimapGrid));
+    WriteVal(f_, L"minimap", L"entities", b(s.minimapEntities));
+    WriteVal(f_, L"minimap", L"heads", b(s.minimapHeads));
+    WriteVal(f_, L"minimap", L"players", b(s.minimapPlayers));
+    WriteVal(f_, L"minimap", L"animals", b(s.minimapAnimals));
+    WriteVal(f_, L"minimap", L"monsters", b(s.minimapMonsters));
 }
 
 std::vector<QuickCommand>& Config::Commands() { return g_commands; }

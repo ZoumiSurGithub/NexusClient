@@ -13,10 +13,23 @@
 #include <cstring>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cfloat>
 #include <unordered_map>
 
 namespace {
     bool g_dragging = false;       // un element du HUD est deplace cette image
+
+    // Camera (position/cap) mise en cache PAR IMAGE : la boussole et la mini-map la demandent
+    // toutes les deux chaque frame -> une seule lecture memoire au lieu de deux.
+    bool GetCamera(float& ex, float& ey, float& ez, float& pitch, float& yaw) {
+        static int s_frame = -1; static bool s_ok = false;
+        static float s_ex, s_ey, s_ez, s_pitch, s_yaw;
+        const int f = ImGui::GetFrameCount();
+        if (f != s_frame) { s_ok = Game::LocalPlayerCamera(s_ex, s_ey, s_ez, s_pitch, s_yaw); s_frame = f; }
+        ex = s_ex; ey = s_ey; ez = s_ez; pitch = s_pitch; yaw = s_yaw;
+        return s_ok;
+    }
 
     // Compensation de resolution : les HUD sont dimensionnes en pixels, donc a haute resolution
     // ils paraissent plus petits (et inversement). On multiplie l'echelle par la hauteur d'ecran
@@ -664,6 +677,491 @@ void Hud::RenderZoom(bool edit) {
     ImGui::TextColored(ImVec4(ac[0], ac[1], ac[2], 1.f), "ZOOM");
     ImGui::SameLine(0.f, 6.f * zoomHudScale);
     ImGui::Text("x%.1f", f);
+    HudEnd();
+}
+
+// =====================================================================================
+//  Boussole : bande horizontale en haut de l'ecran indiquant N / E / S / O selon le cap.
+//  Le centre de la bande = la direction regardee ; les reperes defilent avec le regard.
+// =====================================================================================
+void Hud::RenderCompass(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!s.compassEnabled) return;
+    const float scale = s.compassScale * ResFactor();
+
+    float ex, ey, ez, pitch, yaw;
+    const bool haveCam = GetCamera(ex, ey, ez, pitch, yaw);
+    if (!haveCam) { if (!edit) return; yaw = 35.f; }   // apercu en edition (hors partie)
+
+    const float W = (std::max)(120.f, s.compassWidth) * scale;
+    const float H = 44.f * scale;   // + de hauteur : fleche en haut, degres en bas
+
+    if (!BeginHudAnchored("##compass", s.compassAnchor, s.compassMargin, s.compassHotbarY,
+                          s.compassX, s.compassY, scale, true, edit, s.compassBgAlpha)) { HudEnd(); return; }
+    ImGui::Dummy(ImVec2(W, H));
+    const ImVec2 p0 = ImGui::GetItemRectMin();
+    const ImVec2 p1 = ImGui::GetItemRectMax();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImFont* font = ImGui::GetFont();
+    const float cx = (p0.x + p1.x) * 0.5f;
+    const float topY = p0.y;
+    const float halfFov = (std::max)(30.f, s.compassFov) * 0.5f;
+    const float halfW = W * 0.5f - 6.f * scale;
+
+    const ImU32 white  = IM_COL32(255, 255, 255, 235);
+    const ImU32 dim    = IM_COL32(255, 255, 255, 110);
+    const ImU32 red    = IM_COL32(239, 83, 80, 255);
+    const ImU32 accent = ImGui::ColorConvertFloat4ToU32(Ui::AccentColor());
+
+    dl->PushClipRect(ImVec2(p0.x - 1.f, p0.y - 1.f), ImVec2(p1.x + 1.f, p1.y + 1.f), true);
+
+    auto norm180 = [](float a) { while (a > 180.f) a -= 360.f; while (a < -180.f) a += 360.f; return a; };
+    auto text = [&](float x, float y, ImU32 col, float fs, const char* t) {
+        ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.f, t);
+        dl->AddText(font, fs, ImVec2(x - ts.x * 0.5f, y), col, t);
+    };
+
+    // Reperes mineurs tous les 15 degres.
+    for (int d = 0; d < 360; d += 15) {
+        const float rel = norm180((float)d - yaw);
+        if (fabsf(rel) > halfFov) continue;
+        const float x = cx + (rel / halfFov) * halfW;
+        const bool big = (d % 45 == 0);
+        dl->AddLine(ImVec2(x, topY + 14.f * scale), ImVec2(x, topY + (big ? 20.f : 18.f) * scale), dim, 1.f);
+    }
+
+    // Marques cardinales (majeures) et intercardinales (mineures).
+    struct Mark { float wy; const char* txt; bool major; };
+    const Mark marks[] = {
+        { 0.f,"S",true }, { 90.f,"O",true }, { 180.f,"N",true }, { 270.f,"E",true },
+        { 45.f,"SO",false }, { 135.f,"NO",false }, { 225.f,"NE",false }, { 315.f,"SE",false },
+    };
+    for (const auto& m : marks) {
+        if (!s.compassShowInter && !m.major) continue;
+        const float rel = norm180(m.wy - yaw);
+        if (fabsf(rel) > halfFov) continue;
+        const float x = cx + (rel / halfFov) * halfW;
+        const ImU32 col = m.major ? (strcmp(m.txt, "N") == 0 ? red : white) : dim;
+        text(x, topY + 19.f * scale, col, (m.major ? 14.f : 10.f) * scale, m.txt);
+    }
+
+    // Indicateur central : FLECHE (triangle) EN HAUT + trait d'accent qui descend vers les reperes.
+    const float tw = 4.f * scale;
+    dl->AddTriangleFilled(ImVec2(cx - tw, topY + 2.f * scale), ImVec2(cx + tw, topY + 2.f * scale),
+                          ImVec2(cx, topY + 8.f * scale), accent);
+    dl->AddLine(ImVec2(cx, topY + 9.f * scale), ImVec2(cx, topY + 30.f * scale), accent, 1.6f * scale);
+
+    // Cap en degres (N = 0) EN BAS de la bande, centre, avec un petit fond pour rester lisible.
+    if (s.compassShowDegrees) {
+        float bearing = fmodf(yaw - 180.f + 360.f, 360.f);
+        char buf[16]; snprintf(buf, sizeof(buf), "%d\xC2\xB0", (int)(bearing + 0.5f) % 360);
+        const float fs = 12.f * scale;
+        ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.f, buf);
+        const float ty = p1.y - ts.y - 2.f * scale;                 // ancre au bas de la bande
+        dl->AddText(font, fs, ImVec2(cx - ts.x * 0.5f, ty), accent, buf);
+    }
+    dl->PopClipRect();
+    HudEnd();
+}
+
+// =====================================================================================
+//  Mini-map : vrai terrain en relief (hauteurs reelles echantillonnees et ombrees),
+//  grille alignee sur les chunks (16 blocs) et marqueurs des mobs/joueurs autour de soi.
+//  Orientation "selon la vue" (le haut de la carte = la direction regardee) ou nord en haut.
+//  NB : couleurs = relief par hauteur (pas encore la couleur par type de bloc).
+// =====================================================================================
+namespace {
+    inline long long MmKey(int x, int z) { return ((long long)(int)x << 32) | (unsigned int)(int)z; }
+
+    // ---- Visages pixel-art des mobs (8x8) ------------------------------------------------
+    // Dessines a la main facon Minecraft (PAS les textures de Mojang, pour le copyright) :
+    // pal[0] = couleur de fond de la tete ; '1'..'5' = details (yeux, bouche, museau...).
+    // '0' = fond (saute). Un seul petit sprite par type, rendu en quelques rects -> leger.
+    struct FaceSprite { ImU32 pal[6]; const char* px; };
+
+    // (les px sont 8 lignes de 8 caracteres concatenees)
+    static const FaceSprite F_CREEPER  = { { IM_COL32(94,124,71,255),  IM_COL32(20,30,20,255) },
+        "00000000" "01100110" "01100110" "00111100" "01100110" "01100110" "01011010" "00000000" };
+    static const FaceSprite F_ZOMBIE   = { { IM_COL32(76,130,74,255),  IM_COL32(26,42,28,255), IM_COL32(40,56,40,255) },
+        "00000000" "00000000" "01100110" "01100110" "00000000" "00222200" "00000000" "00000000" };
+    static const FaceSprite F_SKELETON = { { IM_COL32(202,202,196,255),IM_COL32(44,44,44,255) },
+        "00000000" "00000000" "01100110" "01100110" "00011000" "01111110" "00000000" "00000000" };
+    static const FaceSprite F_WSKEL    = { { IM_COL32(62,62,60,255),   IM_COL32(200,70,60,255) },
+        "00000000" "00000000" "01100110" "01100110" "00011000" "01111110" "00000000" "00000000" };
+    static const FaceSprite F_SPIDER   = { { IM_COL32(54,48,42,255),   IM_COL32(205,52,46,255), IM_COL32(26,22,18,255) },
+        "00000000" "10000001" "01000010" "00000000" "00022000" "00200200" "00000000" "00000000" };
+    static const FaceSprite F_ENDER    = { { IM_COL32(18,18,24,255),   IM_COL32(192,112,232,255) },
+        "00000000" "00000000" "00000000" "01111110" "00000000" "00000000" "00000000" "00000000" };
+    static const FaceSprite F_COW      = { { IM_COL32(110,74,50,255),  IM_COL32(228,226,220,255), IM_COL32(40,30,24,255) },
+        "11000011" "11000011" "00200200" "00000000" "00022000" "00222200" "00022000" "00000000" };
+    static const FaceSprite F_PIG      = { { IM_COL32(230,152,162,255),IM_COL32(212,120,136,255), IM_COL32(60,40,46,255) },
+        "00000000" "00000000" "02000020" "00000000" "00111100" "00121200" "00111100" "00000000" };
+    static const FaceSprite F_SHEEP    = { { IM_COL32(234,230,220,255),IM_COL32(220,200,184,255), IM_COL32(50,44,40,255) },
+        "00000000" "00000000" "00111100" "01222210" "01211210" "00111100" "00000000" "00000000" };
+    static const FaceSprite F_CHICKEN  = { { IM_COL32(236,236,230,255),IM_COL32(230,152,60,255),  IM_COL32(202,54,54,255), IM_COL32(40,40,40,255) },
+        "00022000" "00000000" "30000003" "00011000" "00000000" "00000000" "00000000" "00000000" };
+    static const FaceSprite F_VILLAGER = { { IM_COL32(190,152,120,255),IM_COL32(150,112,88,255),  IM_COL32(50,40,34,255), IM_COL32(80,60,44,255) },
+        "00000000" "33000033" "00000000" "02000020" "00011000" "00011000" "00000000" "00000000" };
+    static const FaceSprite F_WOLF     = { { IM_COL32(216,210,200,255),IM_COL32(60,52,44,255),    IM_COL32(32,28,24,255) },
+        "10000001" "11000011" "01100110" "00000000" "00022000" "00200200" "00000000" "00000000" };
+    static const FaceSprite F_SLIME    = { { IM_COL32(120,200,110,255),IM_COL32(46,92,46,255) },
+        "00000000" "00000000" "01000010" "00000000" "00000000" "00011000" "00000000" "00000000" };
+    static const FaceSprite F_PLAYER   = { { IM_COL32(224,178,140,255),IM_COL32(74,48,30,255), IM_COL32(240,240,240,255), IM_COL32(74,96,160,255), IM_COL32(150,96,86,255) },
+        "11111111" "11111111" "00000000" "02200220" "03300330" "00000000" "00044000" "00000000" };
+    static const FaceSprite F_MONSTER  = { { IM_COL32(150,92,92,255),  IM_COL32(222,70,60,255) },
+        "00000000" "00000000" "01100110" "00000000" "00011000" "00000000" "00000000" "00000000" };
+    static const FaceSprite F_ANIMAL   = { { IM_COL32(200,180,150,255),IM_COL32(58,46,38,255) },
+        "00000000" "00000000" "01000010" "00000000" "00011000" "00000000" "00000000" "00000000" };
+
+    // true = entite NON vivante (item, projectile, vehicule, deco...) : a NE PAS afficher sur la
+    // carte. Les flags de vtable (EntityCategory) renvoient parfois "mob" a tort pour ces entites,
+    // donc on filtre par le TYPE reel. t est deja en minuscules.
+    inline bool IsNonCreatureType(const char* t) {
+        if (!t || !t[0]) return false;   // type illisible : on ne filtre pas (laisse passer)
+        static const char* bl[] = {
+            // items / orbes
+            "item", "xp_orb", "experience", "xp_bottle",
+            // projectiles
+            "arrow", "trident", "snowball", "egg", "ender_pearl", "eye_of_ender", "potion",
+            "fireball", "wither_skull", "shulker_bullet", "llama_spit", "fishing", "bobber",
+            "firework", "dragon_breath", "thrown",
+            // vehicules / blocs
+            "boat", "minecart", "tnt", "falling_block", "command_block",
+            // deco / effets
+            "armor_stand", "painting", "leash", "item_frame", "crystal", "fang",
+            "area_effect", "lightning", "marker", "npc", "agent", "balloon", "chalkboard",
+        };
+        for (const char* k : bl) if (std::strstr(t, k)) return true;
+        return false;
+    }
+
+    // Choisit le visage selon le TYPE reel de l'entite (ReadEntityType : "Zombie", "Cow"...).
+    inline const FaceSprite& PickFace(const char* t, int cat, bool isPlayer) {
+        if (isPlayer) return F_PLAYER;
+        char n[40]; int i = 0; for (; t[i] && i < 39; ++i) { char ch = t[i]; n[i] = (ch >= 'A' && ch <= 'Z') ? (char)(ch + 32) : ch; } n[i] = 0;
+        auto has = [&](const char* k) { return std::strstr(n, k) != nullptr; };
+        if (has("creeper"))                                     return F_CREEPER;
+        if (has("wither"))                                      return F_WSKEL;     // avant "skeleton"
+        if (has("skeleton") || has("stray"))                    return F_SKELETON;
+        if (has("zombie") || has("drowned") || has("husk") || has("zombi")) return F_ZOMBIE;
+        if (has("spider"))                                      return F_SPIDER;
+        if (has("enderman"))                                    return F_ENDER;
+        if (has("cow") || has("mooshroom"))                     return F_COW;
+        if (has("pig") || has("hoglin"))                        return F_PIG;
+        if (has("sheep"))                                       return F_SHEEP;
+        if (has("chicken"))                                     return F_CHICKEN;
+        if (has("villager") || has("wandering") || has("piglin")) return F_VILLAGER;
+        if (has("wolf") || has("fox") || has("dog"))            return F_WOLF;
+        if (has("slime") || has("cube"))                        return F_SLIME;
+        return (cat == 3) ? F_MONSTER : F_ANIMAL;   // type inconnu : fallback par categorie
+    }
+
+    // Dessine un visage pixel-art centre en (cx,cy), demi-cote = half.
+    inline void DrawFace(ImDrawList* dl, float cx, float cy, float half, const FaceSprite& f) {
+        dl->AddRectFilled(ImVec2(cx - half, cy - half + 1.f), ImVec2(cx + half + 1.f, cy + half + 1.f), IM_COL32(0, 0, 0, 120), 1.5f); // ombre
+        dl->AddRectFilled(ImVec2(cx - half, cy - half), ImVec2(cx + half, cy + half), f.pal[0], 1.5f);                                 // fond
+        const float cell = (2.f * half) / 8.f;
+        for (int r = 0; r < 8; ++r) for (int cc = 0; cc < 8; ++cc) {
+            const char ch = f.px[r * 8 + cc];
+            if (ch <= '0' || ch > '5') continue;
+            const ImU32 col = f.pal[ch - '0'];
+            const float x0 = cx - half + cc * cell, y0 = cy - half + r * cell;
+            dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + cell + 0.5f, y0 + cell + 0.5f), col);
+        }
+        dl->AddRect(ImVec2(cx - half, cy - half), ImVec2(cx + half, cy + half), IM_COL32(0, 0, 0, 180), 1.5f, 0, 1.f);                  // contour
+    }
+
+    inline ImVec4 MmLerp(const ImVec4& a, const ImVec4& b, float t) {
+        return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, 1.f);
+    }
+}
+
+void Hud::RenderMinimap(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!s.minimapEnabled) { Game::MinimapSetActive(false, 0); return; }   // stoppe le sampler
+    const float scale = s.minimapScale * ResFactor();
+
+    float ex, ey, ez, pitch, yaw;
+    const bool haveCam = GetCamera(ex, ey, ez, pitch, yaw);
+    if (!haveCam && !edit) return;
+    if (!haveCam) { ex = ey = ez = 0.f; yaw = 0.f; }   // apercu en edition (hors partie)
+
+    // --- Stabilisation du centre et du cap (anti-tremblement) ---
+    // La position de l'oeil est interpolee et, sur serveur, recoit des micro-corrections : utilisee
+    // brute, TOUTE la carte (terrain + entites) tremble alors qu'on ne bouge pas. Filtre passe-bas
+    // base sur le temps + zone morte : immobile -> carte figee ; vrai deplacement -> suivi fluide.
+    if (haveCam) {
+        static bool sInit = false; static float sEx = 0.f, sEz = 0.f, sYaw = 0.f;
+        const float dt = ImGui::GetIO().DeltaTime > 0.f ? ImGui::GetIO().DeltaTime : 0.016f;
+        if (!sInit || fabsf(ex - sEx) > 24.f || fabsf(ez - sEz) > 24.f) {   // init / teleport -> saut direct
+            sEx = ex; sEz = ez; sYaw = yaw; sInit = true;
+        } else {
+            auto lp = [&](float cur, float& st, float tau, float dead) {
+                const float d = cur - st; if (fabsf(d) < dead) return;     // zone morte : ignore le micro-jitter
+                float a = dt / (tau + dt); if (a > 1.f) a = 1.f;           // passe-bas (constante de temps tau)
+                st += d * a;
+            };
+            lp(ex, sEx, 0.14f, 0.05f);
+            lp(ez, sEz, 0.14f, 0.05f);
+            float dy = yaw - sYaw; while (dy > 180.f) dy -= 360.f; while (dy < -180.f) dy += 360.f;
+            if (fabsf(dy) >= 0.8f) { float a = dt / (0.08f + dt); if (a > 1.f) a = 1.f; sYaw += dy * a; }
+            while (sYaw > 180.f) sYaw -= 360.f; while (sYaw < -180.f) sYaw += 360.f;
+        }
+        ex = sEx; ez = sEz; yaw = sYaw;
+    }
+
+    const float SZ = (std::max)(90.f, s.minimapSize) * scale;
+    const bool circle = s.minimapCircle;
+    const float coordH = (s.minimapCoords && haveCam) ? 16.f * scale : 0.f;
+
+    if (!BeginHudAnchored("##minimap", s.minimapAnchor, s.minimapMargin, s.minimapHotbarY,
+                          s.minimapX, s.minimapY, scale, false, edit, s.minimapBgAlpha)) { HudEnd(); return; }
+    ImGui::Dummy(ImVec2(SZ, SZ + coordH));
+    const ImVec2 p0 = ImGui::GetItemRectMin();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImFont* font = ImGui::GetFont();
+    const ImVec2 mapP1(p0.x + SZ, p0.y + SZ);                 // coin bas-droit de la CARTE (hors coords)
+    const ImVec2 c((p0.x + mapP1.x) * 0.5f, (p0.y + mapP1.y) * 0.5f);
+    const float radius = SZ * 0.5f;
+    const float rounding = circle ? 0.f : 8.f * scale;
+    const ImU32 accent = ImGui::ColorConvertFloat4ToU32(Ui::AccentColor());
+    const int bgA = (int)(210 * s.minimapBgAlpha);
+
+    // Fond (rond ou carre).
+    if (circle) dl->AddCircleFilled(c, radius, IM_COL32(10, 11, 18, bgA), 54);
+    else        dl->AddRectFilled(p0, mapP1, IM_COL32(10, 11, 18, bgA), rounding);
+
+    const bool rotate = s.minimapRotate;
+    const float yawR = yaw * 3.14159265f / 180.f;
+    // Rotation qui envoie la direction regardee vers le haut de l'ecran (mode "selon la vue").
+    const float ang = atan2f(cosf(yawR), -sinf(yawR));
+    const float rot = (-3.14159265f * 0.5f) - ang;
+    const float rc = cosf(rot), rs = sinf(rot);
+    // (dx,dz) monde -> offset ecran en blocs (y ecran vers le bas).
+    auto toMap = [&](float dx, float dz, float& mx, float& my) {
+        if (rotate) { mx = dx * rc - dz * rs; my = dx * rs + dz * rc; }
+        else        { mx = dx;                my = dz; }
+    };
+
+    int Rs = s.minimapRadius; if (Rs < 8) Rs = 8; if (Rs > 48) Rs = 48;
+    const float blockPx = SZ / (2.f * Rs);
+
+    // Le terrain est echantillonne sur le THREAD DU JEU (sur) ; ici on active juste le sampler
+    // et on lit son cache. Aucun getBlock sur le thread de rendu -> plus de course/crash.
+    Game::MinimapSetActive(true, Rs);   // terrain (vraies couleurs) toujours actif
+
+    // Masque de forme : dans/hors de la carte (disque si ronde, carre sinon).
+    const float cellHalf = blockPx * 0.72f + 0.5f;   // cellules un peu plus pleines -> rendu plus lisse
+    const float maskR = radius - cellHalf;                   // cellules entierement dans le disque
+    const float maskR2 = maskR * maskR;
+    auto inShape = [&](float px, float py) -> bool {
+        const float ddx = px - c.x, ddy = py - c.y;
+        if (circle) return ddx * ddx + ddy * ddy <= maskR2;
+        return fabsf(ddx) <= radius - 1.f && fabsf(ddy) <= radius - 1.f;
+    };
+
+    dl->PushClipRect(ImVec2(p0.x, p0.y), ImVec2(mapP1.x, mapP1.y), true);
+
+    if (haveCam) {
+        const int exi = (int)floorf(ex), ezi = (int)floorf(ez);
+        const int sampR = rotate ? (int)(Rs * 1.45f) + 2 : Rs + 2;
+
+        // --- Terrain (EXPERIMENTAL) ---
+        // Le cache est rempli par le THREAD DU JEU (Game::MinimapSetActive + sampler dans le
+        // hook joueur). Ici, le rendu copie juste ce cache (une seule prise de verrou) et le
+        // dessine : aucun acces aux blocs du monde sur le thread de rendu.
+        {   // terrain (vraies couleurs) toujours actif
+            static std::unordered_map<long long, int> g_h;
+            static std::unordered_map<long long, uint32_t> g_c;   // vraies couleurs (0 = inconnue)
+            static uint64_t g_snapVer = (uint64_t)-1;
+            Game::MinimapSnapshot(g_snapVer, g_h, g_c);           // ne recopie que si le cache a change
+
+            // Rendu des cellules. Si la vraie couleur du bloc est connue, on l'utilise (avec un
+            // leger ombrage de pente) ; sinon relief par hauteur, et eau (y<=62) en bleu.
+            const int kSeaLevel = 62;
+            const ImVec4 lo(0.16f, 0.22f, 0.16f, 1.f), mid(0.33f, 0.44f, 0.26f, 1.f), hi(0.80f, 0.82f, 0.74f, 1.f);
+            const float half = cellHalf;
+            // Ombrage de pente (compare au voisin NO) : facteur de luminosite.
+            auto slope = [&](int h, int dx, int dz) {
+                auto itn = g_h.find(MmKey(exi + dx - 1, ezi + dz - 1));
+                if (itn == g_h.end() || itn->second <= -1000) return 1.f;
+                float sh = 1.f + (float)(h - itn->second) * 0.055f;   // ombrage leger (moins "bruité")
+                return sh < 0.8f ? 0.8f : (sh > 1.2f ? 1.2f : sh);
+            };
+            auto shadeU = [](ImU32 c, float sh) {
+                int r = (int)((c & 0xFF) * sh), g = (int)(((c >> 8) & 0xFF) * sh), b = (int)(((c >> 16) & 0xFF) * sh);
+                if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
+                return IM_COL32(r, g, b, 255);
+            };
+            for (int dz = -sampR; dz <= sampR; ++dz) {
+                for (int dx = -sampR; dx <= sampR; ++dx) {
+                    const long long key = MmKey(exi + dx, ezi + dz);
+                    auto it = g_h.find(key);
+                    if (it == g_h.end() || it->second <= -1000) continue;
+                    const int h = it->second;
+                    float mx, my; toMap((float)(exi + dx) + 0.5f - ex, (float)(ezi + dz) + 0.5f - ez, mx, my);
+                    const float px = c.x + mx * blockPx, py = c.y + my * blockPx;
+                    if (!inShape(px, py)) continue;
+
+                    ImU32 col;
+                    auto itc = g_c.find(key);
+                    const uint32_t real = (itc != g_c.end()) ? itc->second : 0u;
+                    if (real != 0u) {
+                        col = shadeU(real, slope(h, dx, dz));           // vraie couleur du bloc
+                    } else if (h <= kSeaLevel) {
+                        col = IM_COL32(42, 98, 170, 255);               // eau (relief) -> bleu
+                    } else {
+                        float t = ((float)h - (ey - 20.f)) / 44.f; if (t < 0.f) t = 0.f; if (t > 1.f) t = 1.f;
+                        ImVec4 base = t < 0.5f ? MmLerp(lo, mid, t * 2.f) : MmLerp(mid, hi, (t - 0.5f) * 2.f);
+                        const float sh = slope(h, dx, dz);
+                        col = IM_COL32((int)(base.x * sh * 255) > 255 ? 255 : (int)(base.x * sh * 255),
+                                       (int)(base.y * sh * 255) > 255 ? 255 : (int)(base.y * sh * 255),
+                                       (int)(base.z * sh * 255) > 255 ? 255 : (int)(base.z * sh * 255), 255);
+                    }
+                    dl->AddRectFilled(ImVec2(px - half, py - half), ImVec2(px + half, py + half), col);
+                }
+            }
+        }
+
+        // --- Grille des chunks (lignes tous les 16 blocs) : seulement en carte carree ---
+        if (s.minimapGrid && !circle) {
+            const ImU32 gcol = IM_COL32(255, 255, 255, 36);
+            const int x0 = ((exi - sampR) / 16) * 16, x1 = exi + sampR;
+            for (int gx = x0; gx <= x1; gx += 16) {
+                float ax, ay, bx, by; toMap((float)gx - ex, (float)(ezi - sampR) - ez, ax, ay);
+                toMap((float)gx - ex, (float)(ezi + sampR) - ez, bx, by);
+                dl->AddLine(ImVec2(c.x + ax * blockPx, c.y + ay * blockPx),
+                            ImVec2(c.x + bx * blockPx, c.y + by * blockPx), gcol, 1.f);
+            }
+            const int z0 = ((ezi - sampR) / 16) * 16, z1 = ezi + sampR;
+            for (int gz = z0; gz <= z1; gz += 16) {
+                float ax, ay, bx, by; toMap((float)(exi - sampR) - ex, (float)gz - ez, ax, ay);
+                toMap((float)(exi + sampR) - ex, (float)gz - ez, bx, by);
+                dl->AddLine(ImVec2(c.x + ax * blockPx, c.y + ay * blockPx),
+                            ImVec2(c.x + bx * blockPx, c.y + by * blockPx), gcol, 1.f);
+            }
+        }
+
+        // --- Entites (mobs / joueurs) ---
+        if (s.minimapEntities) {
+            // La RESOLUTION (categorie via vtable + lecture du type + filtres) est COUTEUSE : on
+            // ne la fait qu'a ~20 Hz et on met en cache la liste a dessiner. Le rendu (chaque
+            // frame) ne fait que positionner les marqueurs avec le centre courant -> bien moins
+            // de travail par image sur les petits PC.
+            struct REnt { float x, z; int cat; bool isPlayer; char etype[40]; };
+            static REnt rents[256]; static int rn = 0; static uint64_t lastCol = 0;
+            const uint64_t nowMs = GetTickCount64();
+            if (nowMs - lastCol >= 50) {
+                lastCol = nowMs;
+                static Game::EntityInfo ents[256];
+                const int n = Game::CollectEntities(ents, 256);
+                void* self = Game::LocalPlayer();
+                rn = 0;
+                for (int i = 0; i < n && rn < 256; ++i) {
+                    if (ents[i].actor == self) continue;                // pas de marqueur sur soi
+                    const int cat = Game::EntityCategory(ents[i].actor);
+                    const bool isPlayer = (cat == 1) || ents[i].isPlayer;
+                    char etype[40] = "";
+                    if (!isPlayer) {
+                        Game::ReadEntityType(ents[i].actor, etype, sizeof(etype));
+                        char norm[40]; int k = 0;
+                        for (; etype[k] && k < 39; ++k) { char ch = etype[k]; if (ch == ' ') ch = '_'; else if (ch >= 'A' && ch <= 'Z') ch = (char)(ch + 32); norm[k] = ch; }
+                        norm[k] = 0;
+                        if (IsNonCreatureType(norm)) continue;          // item / projectile / vehicule / deco
+                        if (cat != 2 && cat != 3) continue;             // pas une creature reconnue
+                        if (cat == 2 && !s.minimapAnimals) continue;    // animaux (passifs)
+                        if (cat == 3 && !s.minimapMonsters) continue;   // monstres (hostiles)
+                    } else if (!s.minimapPlayers) continue;             // joueurs
+                    REnt& e = rents[rn++];
+                    e.x = ents[i].x; e.z = ents[i].z; e.cat = cat; e.isPlayer = isPlayer;
+                    int c2 = 0; for (; etype[c2] && c2 < 39; ++c2) e.etype[c2] = etype[c2]; e.etype[c2] = 0;
+                }
+            }
+            const float dotR = (std::max)(2.2f, 2.6f * scale);
+            for (int j = 0; j < rn; ++j) {
+                const float dx = rents[j].x - ex, dz = rents[j].z - ez;
+                if (dx * dx + dz * dz < 2.5f) continue;                 // trop proche du centre
+                if (fabsf(dx) > Rs || fabsf(dz) > Rs) continue;
+                float mx, my; toMap(dx, dz, mx, my);
+                const float px = c.x + mx * blockPx, py = c.y + my * blockPx;
+                { const float ddx = px - c.x, ddy = py - c.y;
+                  if (circle) { if (ddx * ddx + ddy * ddy > (radius - 3.f) * (radius - 3.f)) continue; }
+                  else if (fabsf(ddx) > radius - 2.f || fabsf(ddy) > radius - 2.f) continue; }
+                const bool isPlayer = rents[j].isPlayer; const int cat = rents[j].cat;
+                if (s.minimapHeads) {
+                    const float hs = (isPlayer ? 6.2f : 5.8f) * scale;
+                    DrawFace(dl, px, py, hs, PickFace(rents[j].etype, cat, isPlayer));
+                } else {
+                    ImU32 col = isPlayer ? IM_COL32(255, 255, 255, 255)
+                              : cat == 3 ? IM_COL32(239, 83, 80, 255)
+                                         : IM_COL32(118, 209, 110, 255);
+                    dl->AddCircleFilled(ImVec2(px, py), dotR + (isPlayer ? 0.8f : 0.f), col, 8);
+                    dl->AddCircle(ImVec2(px, py), dotR + (isPlayer ? 0.8f : 0.f), IM_COL32(0, 0, 0, 170), 8, 1.f);
+                }
+            }
+        }
+    } else {
+        // Apercu en edition hors partie : texte centre.
+        const char* t = "Mini-map";
+        ImVec2 ts = font->CalcTextSizeA(13.f * scale, FLT_MAX, 0.f, t);
+        dl->AddText(font, 13.f * scale, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f),
+                    IM_COL32(255, 255, 255, 140), t);
+    }
+
+    dl->PopClipRect();   // fleche, N et bordure dessines PAR-DESSUS le masque (toujours lisibles)
+
+    // --- Fleche du joueur au centre (contour noir + accent) ---
+    float fx, fy;
+    if (rotate) { fx = 0.f; fy = -1.f; }                  // regarde toujours vers le haut
+    else { fx = -sinf(yawR); fy = cosf(yawR); }           // nord en haut : oriente selon le cap
+    const float aL = 8.f * scale, aW = 5.f * scale;
+    const float pxx = -fy, pyy = fx;                       // perpendiculaire
+    const ImVec2 a0(c.x + fx * aL, c.y + fy * aL);
+    const ImVec2 a1(c.x - fx * aL * 0.5f + pxx * aW, c.y - fy * aL * 0.5f + pyy * aW);
+    const ImVec2 a2(c.x - fx * aL * 0.5f - pxx * aW, c.y - fy * aL * 0.5f - pyy * aW);
+    dl->AddTriangleFilled(a0, a1, a2, accent);
+    dl->AddTriangle(a0, a1, a2, IM_COL32(0, 0, 0, 200), 1.4f * scale);
+
+    // --- Points cardinaux N / E / S / O sur le bord (tournent avec la carte) ---
+    {
+        const float fs = 11.f * scale;
+        const float rr = radius - 9.f * scale;
+        auto card = [&](float wx, float wz, const char* t, ImU32 col) {
+            float mx, my; toMap(wx, wz, mx, my);
+            const float len = sqrtf(mx * mx + my * my); if (len > 0.001f) { mx /= len; my /= len; }
+            ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.f, t);
+            const ImVec2 np(c.x + mx * rr - ts.x * 0.5f, c.y + my * rr - ts.y * 0.5f);
+            for (int ox = -1; ox <= 1; ++ox) for (int oy = -1; oy <= 1; ++oy)
+                if (ox || oy) dl->AddText(font, fs, ImVec2(np.x + (float)ox, np.y + (float)oy), IM_COL32(0, 0, 0, 215), t);
+            dl->AddText(font, fs, np, col, t);
+        };
+        card(0.f, -1.f, "N", IM_COL32(239, 83, 80, 255));      // nord en rouge
+        card(1.f,  0.f, "E", IM_COL32(235, 235, 240, 255));
+        card(0.f,  1.f, "S", IM_COL32(235, 235, 240, 255));
+        card(-1.f, 0.f, "O", IM_COL32(235, 235, 240, 255));
+    }
+
+    // Bordure du cadre (double anneau propre, style Xaero).
+    const ImU32 acBorder = ImGui::ColorConvertFloat4ToU32(Ui::AccentColor(0.95f));
+    if (circle) {
+        dl->AddCircle(c, radius, IM_COL32(0, 0, 0, 200), 54, 3.2f * scale);
+        dl->AddCircle(c, radius, acBorder, 54, 1.6f * scale);
+    } else {
+        dl->AddRect(p0, mapP1, IM_COL32(0, 0, 0, 200), rounding, 0, 3.2f * scale);
+        dl->AddRect(p0, mapP1, acBorder, rounding, 0, 1.6f * scale);
+    }
+
+    // --- Coordonnees X Y Z sous la carte ---
+    if (s.minimapCoords && haveCam) {
+        char buf[64];
+        snprintf(buf, sizeof(buf), "X: %d  Y: %d  Z: %d", (int)floorf(ex), (int)floorf(ey), (int)floorf(ez));
+        const float fs = 11.f * scale;
+        ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, 0.f, buf);
+        const float tx = c.x - ts.x * 0.5f, ty = mapP1.y + (coordH - ts.y) * 0.5f;
+        for (int ox = -1; ox <= 1; ++ox) for (int oy = -1; oy <= 1; ++oy)
+            if (ox || oy) dl->AddText(font, fs, ImVec2(tx + (float)ox, ty + (float)oy), IM_COL32(0, 0, 0, 210), buf);
+        dl->AddText(font, fs, ImVec2(tx, ty), IM_COL32(236, 238, 248, 240), buf);
+    }
     HudEnd();
 }
 

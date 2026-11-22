@@ -553,6 +553,7 @@ namespace {
                     if (!(GetAsyncKeyState(k) & 0x8000)) continue;
                     if (k == VK_ESCAPE) { capturing = nullptr; break; }
                     if (k == VK_INSERT || k == VK_END) continue;                    // touches de Nexus
+                    if (k == VK_LBUTTON || k == VK_RBUTTON) continue;               // clics jeu : jamais une touche
                     *vk = k == VK_LSHIFT || k == VK_RSHIFT ? VK_SHIFT : k == VK_LCONTROL || k == VK_RCONTROL ? VK_CONTROL
                         : k == VK_LMENU || k == VK_RMENU ? VK_MENU : k;
                     capturing = nullptr;
@@ -720,6 +721,52 @@ namespace {
             ImGui::Dummy({ 0.f, 6.f });
             if (ImGui::Button("Ouvrir le dossier"))
                 ShellExecuteW(nullptr, L"open", Screenshot::Folder().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        EndCard();
+
+        if (BeginCard("##compass", "Boussole",
+                      "Bande N/E/S/O en haut de l'écran, selon la direction regardée.", &s.compassEnabled)) {
+            PosControls("compass", s.compassAnchor, s.compassMargin, s.compassHotbarY, &s.compassScale, 0.6f, 2.5f, &s.compassBgAlpha);
+            RowLabel("Largeur");       ImGui::SliderFloat("##compw", &s.compassWidth, 180.f, 640.f, "%.0f px");
+            RowLabel("Champ visible"); ImGui::SliderFloat("##compfov", &s.compassFov, 60.f, 180.f, "%.0f\xC2\xB0");
+            RowToggle("Afficher le cap (°)", &s.compassShowDegrees);
+            RowToggle("Afficher NE / SE / SO / NO", &s.compassShowInter);
+        }
+        EndCard();
+
+        if (BeginCard("##minimap", "Mini-map",
+                      "Carte des environs avec les vraies couleurs des blocs, mobs et joueurs.",
+                      &s.minimapEnabled, true, true, false, 2)) {
+            PosControls("minimap", s.minimapAnchor, s.minimapMargin, s.minimapHotbarY, &s.minimapScale, 0.6f, 2.0f, &s.minimapBgAlpha);
+            RowLabel("Taille");  ImGui::SliderFloat("##mmsize", &s.minimapSize, 110.f, 260.f, "%.0f px");
+            RowLabel("Rayon");   ImGui::SliderInt("##mmrad", &s.minimapRadius, 12, 48, "%d blocs");
+            static const char* shapes[] = { "Ronde", "Carrée" };
+            int shp = s.minimapCircle ? 0 : 1;
+            RowLabel("Forme"); if (Segmented("mmshape", &shp, shapes, 2)) s.minimapCircle = (shp == 0);
+            static const char* oris[] = { "Selon la vue", "Nord en haut" };
+            int ori = s.minimapRotate ? 0 : 1;
+            RowLabel("Orientation"); if (Segmented("mmori", &ori, oris, 2)) s.minimapRotate = (ori == 0);
+            RowToggle("Coordonnées (X: Y: Z:)", &s.minimapCoords);
+            RowToggle("Grottes (vue en coupe sous terre)", &s.minimapCaves);
+
+            // Entités affichées : un seul menu déroulant (joueurs / monstres / animaux).
+            RowLabel("Entités");
+            {
+                char prev[48];
+                const int nb = (s.minimapPlayers ? 1 : 0) + (s.minimapMonsters ? 1 : 0) + (s.minimapAnimals ? 1 : 0);
+                if (nb == 3)      snprintf(prev, sizeof(prev), "Toutes");
+                else if (nb == 0) snprintf(prev, sizeof(prev), "Aucune");
+                else snprintf(prev, sizeof(prev), "%s%s%s",
+                              s.minimapPlayers ? "Joueurs " : "",
+                              s.minimapMonsters ? "Monstres " : "",
+                              s.minimapAnimals ? "Animaux" : "");
+                if (ImGui::BeginCombo("##mments", prev)) {
+                    ImGui::Checkbox("Joueurs",  &s.minimapPlayers);
+                    ImGui::Checkbox("Monstres", &s.minimapMonsters);
+                    ImGui::Checkbox("Animaux",  &s.minimapAnimals);
+                    ImGui::EndCombo();
+                }
+            }
         }
         EndCard();
 
@@ -1192,6 +1239,35 @@ namespace {
         }
         EndCard();
 
+        if (BeginCard("##mapcolor", "Couleurs de la mini-map",
+                      "Trouve l'offset de la couleur des blocs pour ta version.")) {
+            const Offsets& o = Config::GetOffsets();
+            const bool ok = o.blockLegacyPtr >= 0 && o.blockLegacyName >= 0;
+            ImGui::TextColored(ok ? ImVec4(0.35f, 0.88f, 0.50f, 1.f) : ImVec4(0.95f, 0.70f, 0.25f, 1.f),
+                               ok ? "Offsets nom de bloc configurés (vraies couleurs actives)."
+                                  : "Non configuré : la mini-map reste en relief.");
+            ImGui::Dummy({ 0.f, 4.f });
+            ImGui::TextWrapped("Mets-toi sur un bloc, puis clique : le scan cherche le NOM du bloc "
+                               "(ex. \"grass\",\"sand\") et écrit les offsets candidats dans Nexus.log.");
+            ImGui::Dummy({ 0.f, 4.f });
+            if (ImGui::Button("Scanner le bloc sous mes pieds"))
+                Game::DiagBlockMapColor();
+        }
+        EndCard();
+
+        if (BeginCard("##diagyaw", "Diagnostic carte qui tremble",
+                      "Journalise les sauts de cap (yaw) pour trouver pourquoi la carte bouge seule.")) {
+            static bool on = false;
+            ImGui::TextWrapped("Active, reste IMMOBILE (sans toucher la souris) pendant que la carte "
+                               "tremble/tourne ~10 s, puis desactive et envoie-moi Nexus.log.");
+            ImGui::Dummy({ 0.f, 4.f });
+            if (ImGui::Checkbox("Enregistrer les sauts de yaw dans Nexus.log", &on))
+                Game::SetDiagYaw(on);
+            ImGui::TextColored(on ? ImVec4(0.35f, 0.88f, 0.50f, 1.f) : ImVec4(0.6f, 0.6f, 0.65f, 1.f),
+                               on ? "Enregistrement ACTIF (lignes DIAGYAW)." : "Inactif.");
+        }
+        EndCard();
+
         BeginCard("##demo", "Mode démo", "Affiche de fausses valeurs pour tester le HUD sans offsets.", &s.demoMode, true, false);
         EndCard();
 
@@ -1403,6 +1479,8 @@ void Ui::Render() {
     Hud::RenderFps(open);
     Hud::RenderCpsCombo(open);
     Hud::RenderZoom(open);
+    Hud::RenderCompass(open);      // bande boussole (N/E/S/O)
+    Hud::RenderMinimap(open);      // mini-map (terrain + chunks + entites)
     Hud::RenderWelcome();          // message d'accueil a l'arrivee dans un monde/serveur
     Hud::RenderScreenshotToast();  // confirmation (flash + toast) apres une capture d'ecran
     if (open) Menu::Render();    // s'efface si on deplace un element du HUD (voir Menu::Render)

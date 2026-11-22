@@ -7,11 +7,17 @@
 #include <windows.h>
 #include <MinHook.h>
 #include <atomic>
+#include <cstdint>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <cstdio>
 #include <string>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
+
+static int CeilingKind(int x, int py, int z);   // 0 ciel, 1 arbre, 2 plafond solide (grotte) -- defini plus bas
 
 // Toutes les lectures et appels de fonctions du jeu passent par des wrappers
 // __try/__except : si un offset est faux, on obtient "pas de donnees" au lieu
@@ -34,6 +40,155 @@ namespace {
     std::atomic<void*>    g_captured{ nullptr };   // objet recu par la fonction hookee
     std::atomic<uint64_t> g_capturedAt{ 0 };       // GetTickCount64 de la derniere capture
 
+    // ---- Mini-map : echantillonnage du terrain sur le THREAD DU JEU ---------------------
+    // Lire les blocs depuis le thread de rendu (pendant que le jeu charge/decharge les chunks)
+    // provoque des crashs. On echantillonne donc ici, dans le hook joueur (meme thread que le
+    // jeu, le monde n'est pas modifie pendant l'appel), et le rendu lit juste le cache.
+    std::mutex                        g_mmMx;
+    std::unordered_map<long long,int>      g_mmH;   // hauteur de surface (UNIQUEMENT les succes)
+    std::unordered_map<long long,uint32_t> g_mmC;   // couleur du bloc de surface (0 = relief)
+    std::unordered_map<long long,uint64_t> g_mmFail;// colonnes echouees -> date (ms) de re-essai
+    std::unordered_map<long long,uint64_t> g_mmT;   // date (ms) du dernier echantillonnage reussi
+    std::atomic<uint64_t>             g_mmVer{ 0 };  // version du cache : +1 a chaque modif (snapshot paresseux)
+    std::atomic<bool>                 g_mmActive{ false };
+    std::atomic<int>                  g_mmRadius{ 24 };
+    int      g_mmOx = 0, g_mmOz = 0; bool g_mmHave = false;
+    uint64_t g_mmWarmup = 0;    // pas d'echantillonnage avant cette date (chargement des chunks)
+
+    // Derniere position (bloc) du joueur, mise a jour sur le thread du jeu. Sert au diagnostic
+    // couleur : menu ouvert le jeu est en pause (capture joueur perimee), on utilise donc la
+    // derniere position connue.
+    std::atomic<int>  g_lpx{ 0 }, g_lpy{ 0 }, g_lpz{ 0 };
+    std::atomic<bool> g_lpValid{ false };
+    std::atomic<bool> g_diagYaw{ false };   // diagnostic : journalise les sauts de cap (yaw)
+    inline long long MmK(int x, int z) { return ((long long)(int)x << 32) | (unsigned int)(int)z; }
+
+    void MinimapSampleTick() {                         // appele depuis HkPlayerHook (thread jeu)
+        if (!g_mmActive.load(std::memory_order_relaxed)) return;
+        void* lp = Game::LocalPlayer();
+        if (!lp) return;
+        float px, py, pz;
+        if (!Game::ReadEntityPos(lp, px, py, pz)) return;
+        const int exi = (int)floorf(px), ezi = (int)floorf(pz);
+        const uint64_t now = GetTickCount64();
+        // Teleport / nouveau monde -> on vide le cache et on attend que les chunks chargent.
+        if (!g_mmHave || abs(exi - g_mmOx) > 96 || abs(ezi - g_mmOz) > 96) {
+            { std::lock_guard<std::mutex> lk(g_mmMx); g_mmH.clear(); g_mmC.clear(); g_mmFail.clear(); g_mmT.clear(); g_mmVer.fetch_add(1, std::memory_order_release); }
+            g_mmHave = true; g_mmWarmup = now + 2500;
+        }
+        g_mmOx = exi; g_mmOz = ezi;
+        if (now < g_mmWarmup) return;
+        int R = g_mmRadius.load(std::memory_order_relaxed); if (R < 8) R = 8; if (R > 40) R = 40;
+        // Fenetre verticale large : capte le vrai sommet (grands arbres de jungle qui montent
+        // bien au-dessus du joueur) sans rater le sol quand on est en hauteur. Le scan s'arrete
+        // au 1er bloc non-air, donc le cout reste raisonnable.
+        int yTop = (int)floorf(py) + 20; if (yTop > 320) yTop = 320;   // fenetre resserree -> moins de lecture d'air
+        int yBot = (int)floorf(py) - 24; if (yBot < -64) yBot = -64;
+
+        // Sous terre ? On regarde ce qu'il y a AU-DESSUS du joueur : un plafond rocheux (pierre/
+        // terre) = grotte -> vue en coupe ; du feuillage (arbre) ou le ciel = surface.
+        const int pyi = (int)floorf(py);
+        // CeilingKind lit ~9 colonnes (coûteux) : on ne le recalcule qu'a ~5 Hz (200 ms). Le mode
+        // a de toute facon une hysteresis de 1,5 s, donc inutile de le tester a chaque tick.
+        static bool s_rawCeil = false, s_ceilInit = false; static uint64_t s_ceilAt = 0; static int s_ceilX = 0, s_ceilZ = 0;
+        const bool cavesOn = Config::GetSettings().minimapCaves;
+        if (cavesOn && (!s_ceilInit || now - s_ceilAt >= 200 || exi != s_ceilX || ezi != s_ceilZ)) {
+            s_rawCeil = (CeilingKind(exi, pyi, ezi) == 2);
+            s_ceilAt = now; s_ceilX = exi; s_ceilZ = ezi; s_ceilInit = true;
+        }
+        const bool raw = cavesOn && s_rawCeil;
+        // HYSTERESIS : dans une grande grotte le plafond est rocheux par endroits et ouvert
+        // ailleurs -> l'etat brut oscillerait a chaque tick et viderait la carte en boucle.
+        // On ne bascule (et ne vide le cache) que si le nouvel etat tient >= 1500 ms.
+        static bool g_under = false, g_underCand = false; static uint64_t g_underSince = 0;
+        if (raw != g_underCand) { g_underCand = raw; g_underSince = now; }
+        if (g_underCand != g_under && now - g_underSince >= 1500) {
+            g_under = g_underCand;
+            { std::lock_guard<std::mutex> lk(g_mmMx); g_mmH.clear(); g_mmC.clear(); g_mmFail.clear(); g_mmT.clear(); g_mmVer.fetch_add(1, std::memory_order_release); }
+        }
+        const bool underground = g_under;
+
+        // Y de reference pour la vue en coupe (grotte), STABILISE : la position Y tremble (jitter
+        // serveur) et ferait basculer la coupe entre deux niveaux -> "animation" genante. On ne
+        // change de niveau que si on monte/descend d'au moins 2 blocs.
+        static int g_caveY = 0; static bool g_caveYInit = false;
+        if (!g_caveYInit || abs(pyi - g_caveY) >= 2) { g_caveY = pyi; g_caveYInit = true; }
+        const int caveY = g_caveY;
+
+        // Purge des cases devenues lointaines (au lieu d'un reset total : evite le "rollback"
+        // visuel quand on se deplace et que le cache grossit).
+        {
+            std::lock_guard<std::mutex> lk(g_mmMx);
+            if (g_mmH.size() > 10000) {
+                const int keep = R + 28;
+                bool evicted = false;
+                for (auto it = g_mmH.begin(); it != g_mmH.end(); ) {
+                    const int kx = (int)(it->first >> 32), kz = (int)(uint32_t)(it->first);
+                    if (abs(kx - exi) > keep || abs(kz - ezi) > keep) { g_mmC.erase(it->first); g_mmFail.erase(it->first); g_mmT.erase(it->first); it = g_mmH.erase(it); evicted = true; }
+                    else ++it;
+                }
+                if (evicted) g_mmVer.fetch_add(1, std::memory_order_release);
+            }
+        }
+
+        // Deux budgets : (1) cases NEUVES (jamais echantillonnees) ; (2) cases PERIMEES a
+        // rafraichir. Le rafraichissement periodique capte les blocs casses/poses et suit les
+        // grottes qui changent. Les grottes se rafraichissent plus vite (elles evoluent + souvent).
+        int budget  = 64;                               // colonnes neuves / tick
+        int rbudget = 40;                               // colonnes rafraichies / tick
+        const uint64_t refreshMs = underground ? 500 : 900;   // age avant re-echantillonnage
+        for (int r = 0; r <= R && (budget > 0 || rbudget > 0); ++r) {
+            for (int dz = -r; dz <= r && (budget > 0 || rbudget > 0); ++dz) {
+                for (int dx = -r; dx <= r; ++dx) {
+                    if (r > 0 && abs(dx) != r && abs(dz) != r) continue;
+                    const long long k = MmK(exi + dx, ezi + dz);
+                    bool isNew = false, isStale = false;
+                    { std::lock_guard<std::mutex> lk(g_mmMx);
+                      auto it = g_mmH.find(k);
+                      if (it == g_mmH.end()) {                       // jamais echantillonnee
+                          auto itf = g_mmFail.find(k);
+                          isNew = (itf == g_mmFail.end() || now >= itf->second);   // hors backoff
+                      } else {                                        // deja en cache : perimee ?
+                          auto itt = g_mmT.find(k);
+                          const uint64_t t = (itt != g_mmT.end()) ? itt->second : 0;
+                          isStale = (now - t) > refreshMs;
+                      } }
+                    // Respecte les budgets (les cases proches, traitees d'abord, sont prioritaires).
+                    if (isNew)        { if (budget  <= 0) continue; }
+                    else if (isStale) { if (rbudget <= 0) continue; }
+                    else continue;                                   // a jour -> rien a faire
+
+                    int h; uint32_t col = 0;
+                    const bool ok = underground
+                        ? Game::CaveColumn(exi + dx, ezi + dz, caveY, h, col)
+                        : Game::SurfaceColumn(exi + dx, ezi + dz, yTop, yBot, h, col);
+                    { std::lock_guard<std::mutex> lk(g_mmMx);
+                      if (ok) {
+                          // On ne modifie une case QUE si sa couleur change de facon PERCEPTIBLE
+                          // (tolerance par canal) : une couleur identique/quasi-identique n'ecrit
+                          // rien -> aucune animation inutile. Un vrai bloc different change nettement.
+                          auto ic = g_mmC.find(k); auto ih = g_mmH.find(k);
+                          auto close = [](uint32_t a, uint32_t b) {
+                              const int dr = abs((int)(a & 0xFF)       - (int)(b & 0xFF));
+                              const int dg = abs((int)((a >> 8) & 0xFF)- (int)((b >> 8) & 0xFF));
+                              const int db = abs((int)((a >> 16) & 0xFF)- (int)((b >> 16) & 0xFF));
+                              return dr <= 8 && dg <= 8 && db <= 8;
+                          };
+                          const bool colChanged = ic == g_mmC.end() || !close(ic->second, col);
+                          bool wrote = false;
+                          if (colChanged) { g_mmC[k] = col; g_mmH[k] = h; wrote = true; }   // couleur perceptiblement differente
+                          else if (ih != g_mmH.end() && abs(ih->second - h) > 2) { g_mmH[k] = h; wrote = true; }  // gros relief seulement
+                          g_mmT[k] = now; g_mmFail.erase(k);         // marque frais meme si inchange
+                          if (wrote) g_mmVer.fetch_add(1, std::memory_order_release);  // invalide le snapshot
+                      }
+                      else if (isNew) { g_mmFail[k] = now + 700; }   // echec sur case neuve -> re-essai 700 ms
+                    }
+                    if (isNew) --budget; else --rbudget;
+                }
+            }
+        }
+    }
+
     // ---- Hook ---------------------------------------------------------------
     void* __fastcall HkPlayerHook(void* a1, void* a2, void* a3, void* a4) {
         void* args[4] = { a1, a2, a3, a4 };
@@ -48,6 +203,15 @@ namespace {
         if (sprint) Game::SetMoveSprint(true);
         void* r = g_origPlayerHook(a1, a2, a3, a4);
         if (sprint) Game::SetMoveSprint(true);
+        // Memorise la position bloc du joueur (pour le diagnostic couleur, menu ouvert = pause).
+        { void* lp = Game::LocalPlayer(); float px, py, pz;
+          if (lp && Game::ReadEntityPos(lp, px, py, pz)) {
+              g_lpx.store((int)floorf(px), std::memory_order_relaxed);
+              g_lpy.store((int)floorf(py), std::memory_order_relaxed);
+              g_lpz.store((int)floorf(pz), std::memory_order_relaxed);
+              g_lpValid.store(true, std::memory_order_relaxed);
+          } }
+        MinimapSampleTick();   // echantillonne le terrain de la mini-map (thread du jeu)
         return r;
     }
 
@@ -862,6 +1026,345 @@ bool Game::HasLineOfSight(float ex, float ey, float ez, float tx, float ty, floa
     return true;
 }
 
+// Mini-map : hauteur du bloc de surface (1er bloc non-air du haut vers le bas) dans la
+// colonne (x,z). Reutilise GetBlockSource()/BsGetBlock() et le bloc d'air singleton.
+// Balaye au plus (yTop - yBottom) blocs ; l'appelant borne l'intervalle pour le cout.
+bool Game::SurfaceHeight(int x, int z, int yTop, int yBottom, int& outY) {
+    void* bs = GetBlockSource();
+    if (!bs) return false;
+    const Offsets& o = Config::GetOffsets();
+    const int gb = o.bsGetBlockVtIdx;
+    if (yTop < yBottom) { const int t = yTop; yTop = yBottom; yBottom = t; }
+
+    // Bloc d'air de reference (singleton), recapture a chaque changement de monde.
+    // Toute la lecture est sous SEH : une course avec le (de)chargement de chunks renvoie
+    // false au lieu de planter (en plus du __try par appel dans BsGetBlock).
+    static void* s_air = nullptr; static void* s_airBs = nullptr;
+    __try {
+        if (s_airBs != bs) { s_air = BsGetBlock(bs, gb, x, 330, z); s_airBs = bs; }
+        if (!s_air) return false;
+        for (int y = yTop; y >= yBottom; --y) {
+            void* blk = BsGetBlock(bs, gb, x, y, z);
+            if (blk && blk != s_air) { outY = y; return true; }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    return false;
+}
+
+// Mini-map : couleur de carte reelle d'un bloc (BlockLegacy::mMapColor), en ImU32 (0xFFBBGGRR
+// pour ImGui). Lecture pure, gardee. Renvoie 0 si offsets absents/faux -> relief. Cache par
+// pointeur de bloc (les blocs sont des singletons stables dans la session). Thread du jeu.
+static bool SafeReadStdString(void* base, ptrdiff_t off, char* out, int outN);   // decl anticipee
+
+// Nom de bloc -> couleur ImU32 (0xFFBBGGRR). On teste des sous-chaines, du plus specifique au
+// plus general. Renvoie une couleur par defaut si le nom est connu mais non liste.
+static uint32_t NameToColor(const char* n) {
+    struct Rule { const char* key; unsigned char r, g, b; };
+    static const Rule rules[] = {
+        { "water",      42,  98, 170 }, { "lava",      230, 120,  40 }, { "kelp",      40, 110,  90 },
+        { "seagrass",   54, 120,  70 },
+        { "red_sand",  190, 110,  65 }, { "sandstone", 216, 203, 155 }, { "sand",     219, 211, 160 },
+        { "red_mushroom_block", 190, 60, 55 }, { "mushroom", 210, 200, 185 },
+        { "grass_path", 150, 120,  70 }, { "dirt_path", 150, 120, 70 },
+        { "grass",      99, 160,  70 }, { "moss",       85, 130,  55 }, { "fern",     90, 140, 60 },
+        { "leaves",     58, 120,  48 }, { "leave",      58, 120,  48 }, { "foliage",  58, 120, 48 },
+        { "vine",       62, 110,  50 }, { "azalea",     80, 130,  60 },
+        { "podzol",     90,  66,  40 }, { "mycelium",  110,  95, 100 }, { "mud",      80,  72,  66 },
+        { "dirt",      134,  96,  67 }, { "clay",      160, 166, 179 }, { "gravel",  136, 126, 120 },
+        { "deepslate",  78,  78,  84 }, { "blackstone", 44,  40,  48 }, { "basalt",   74,  72,  78 },
+        { "cobblestone",122, 122, 122 }, { "stone",    128, 128, 128 }, { "andesite",134, 134, 134 },
+        { "diorite",   190, 190, 192 }, { "granite",   156, 110,  92 }, { "tuff",     110, 112, 106 },
+        { "calcite",   224, 224, 220 },
+        { "snow",      236, 240, 250 }, { "powder_snow", 236, 240, 250 }, { "ice",     150, 190, 235 },
+        { "packed_ice",160, 200, 240 }, { "blue_ice",  150, 195, 245 },
+        { "netherrack",112,  48,  48 }, { "nether_brick", 60, 32, 36 }, { "soul",      70,  56,  48 },
+        { "warped",     42, 118, 110 }, { "crimson",   140,  54,  66 },
+        { "obsidian",   28,  24,  44 }, { "bedrock",    80,  80,  84 },
+        { "glowstone", 220, 190, 110 }, { "sea_lantern", 200, 220, 215 },
+        { "gold",      248, 214,  90 }, { "iron",      196, 186, 176 }, { "copper",   200, 118,  82 },
+        { "diamond",   130, 220, 220 }, { "emerald",    72, 200, 120 }, { "lapis",     38,  78, 160 },
+        { "redstone",  170,  40,  40 }, { "coal",       46,  46,  48 }, { "quartz",   236, 232, 224 },
+        { "netherite",  70,  62,  62 }, { "amethyst",  150, 110, 210 },
+        { "oak",       168, 134,  86 }, { "spruce",    110,  82,  50 }, { "birch",    200, 182, 130 },
+        { "jungle",    160, 114,  74 }, { "acacia",    180,  96,  58 }, { "dark_oak",  80,  58,  34 },
+        { "mangrove",  124,  66,  58 }, { "cherry",    224, 166, 182 }, { "bamboo",   160, 180,  90 },
+        { "log",       150, 110,  70 }, { "planks",    170, 136,  90 }, { "wood",     150, 110, 70 },
+        { "melon",      90, 150,  50 }, { "pumpkin",   200, 126,  36 }, { "hay",      196, 168,  60 },
+        { "glass",     200, 220, 230 }, { "wool",      210, 210, 210 }, { "concrete", 150, 150, 150 },
+        { "terracotta",150, 100,  76 }, { "brick",     150,  84,  72 }, { "prismarine", 90, 150, 140 },
+        { "farmland",   96,  66,  40 }, { "ore",       120, 120, 122 },
+    };
+    for (const Rule& ru : rules)
+        if (std::strstr(n, ru.key)) return 0xFF000000u | ((unsigned)ru.b << 16) | ((unsigned)ru.g << 8) | ru.r;
+    return 0xFF000000u | (108u << 16) | (118u << 8) | 120u;   // defaut : gris-vert neutre
+}
+
+// Couleur d'un bloc via son NOM (BlockLegacy), avec cache par pointeur (thread du jeu).
+// SafeReadPtr/SafeReadStdString sont gardes (VirtualQuery + __try interne) -> pas de __try ici.
+// Nom d'un bloc via Block -> BlockLegacy -> std::string. false si offsets absents/illisible.
+static bool BlockNameOf(void* blk, char* out, int outN) {
+    if (out && outN) out[0] = 0;
+    const Offsets& o = Config::GetOffsets();
+    if (!blk || o.blockLegacyPtr < 0 || o.blockLegacyName < 0) return false;
+    uintptr_t blp = 0;
+    if (!SafeReadPtr(reinterpret_cast<uintptr_t>(blk) + o.blockLegacyPtr, blp) || !blp) return false;
+    return SafeReadStdString(reinterpret_cast<void*>(blp), o.blockLegacyName, out, outN);
+}
+
+// true si le bloc est du feuillage / bois / vegetation (surface) et non un bloc de terrain plein.
+static bool IsFoliageName(const char* n) {
+    return std::strstr(n, "leaf") || std::strstr(n, "leave") || std::strstr(n, "log") ||
+           std::strstr(n, "wood")  || std::strstr(n, "vine")  || std::strstr(n, "bamboo") ||
+           std::strstr(n, "foliage")|| std::strstr(n, "stem") || std::strstr(n, "mushroom") ||
+           std::strstr(n, "grass")  || std::strstr(n, "flower")|| std::strstr(n, "sapling") ||
+           std::strstr(n, "fern")   || std::strstr(n, "azalea")|| std::strstr(n, "blossom") ||
+           std::strstr(n, "snow");
+}
+
+// true = bloc "decoratif" fin pose sur le sol (fleur, herbe haute, cactus, culture...) : pour
+// la couleur de carte on regarde le bloc de terrain EN DESSOUS plutot que celui-ci.
+// On exclut explicitement les blocs de terrain qui contiennent un mot-piege (grass_block...).
+static bool IsPlantDecoration(const char* n) {
+    if (std::strstr(n, "grass_block") || std::strstr(n, "grass_path")) return false;   // sol
+    if (std::strstr(n, "mushroom_block") || std::strstr(n, "mushroom_stem")) return false; // champi geant = terrain
+    static const char* deco[] = {
+        // fleurs
+        "flower", "tulip", "poppy", "dandelion", "orchid", "allium", "bluet", "oxeye",
+        "cornflower", "lily", "lilac", "peony", "rose", "pink_petals", "spore_blossom",
+        // plantes / herbes
+        "sapling", "dead_bush", "deadbush", "tall_grass", "tallgrass", "short_grass",
+        "double_plant", "sugar_cane", "sugarcane", "bamboo_sapling", "sweet_berry",
+        "cactus", "fungus", "sprout", "nether_wart", "cocoa", "seagrass", "sea_pickle", "kelp",
+        // cultures
+        "wheat", "carrot", "potato", "beetroot", "melon_stem", "pumpkin_stem",
+        // petits objets poses
+        "torch", "lantern", "_sign", "rail", "lever", "button", "pressure_plate", "tripwire",
+    };
+    for (const char* d : deco) if (std::strstr(n, d)) return true;
+    if (std::strstr(n, "mushroom")) return true;         // petit champignon (block/stem deja exclus)
+    if (std::strstr(n, "fern"))     return true;         // fougere (large_fern inclus)
+    if (std::strstr(n, "grass"))    return true;         // "grass"/"fern grass" (grass_block/path deja exclus)
+    return false;
+}
+
+// Classe un bloc : couleur de carte + est-ce une decoration fine (fleur, herbe haute...).
+// LE NOM N'EST LU QU'UNE FOIS PAR TYPE DE BLOC (cache par Block*) : les VirtualQuery de
+// BlockNameOf ne se paient qu'au 1er echantillonnage d'un type, pas a chaque colonne -> pas de lag.
+// deco sert a SurfaceColumn (sauter la deco et prendre le sol). ok=false si nom illisible.
+static void BlockClassify(void* blk, uint32_t& outColor, bool& outDeco, bool& outOk) {
+    outColor = 0; outDeco = false; outOk = false;
+    const Offsets& o = Config::GetOffsets();
+    if (!blk || o.blockLegacyPtr < 0 || o.blockLegacyName < 0) return;   // non configure -> relief
+    struct Info { uint32_t color; bool deco; };
+    static std::unordered_map<void*, Info> cache;
+    auto it = cache.find(blk);
+    if (it != cache.end()) { outColor = it->second.color; outDeco = it->second.deco; outOk = true; return; }
+    char name[80];
+    if (!BlockNameOf(blk, name, sizeof(name))) return;   // echec transitoire : on ne cache pas (retry)
+    Info inf{ NameToColor(name), IsPlantDecoration(name) };
+    if (cache.size() > 8192) cache.clear();
+    cache[blk] = inf;
+    outColor = inf.color; outDeco = inf.deco; outOk = true;
+}
+
+static uint32_t BlockColorOf(void* blk) {
+    uint32_t c; bool d, ok; BlockClassify(blk, c, d, ok); return c;
+}
+
+// Classe ce qu'il y a au-dessus du joueur : 0 = ciel (rien), 1 = arbre (feuillage/bois),
+// 2 = plafond solide (roche/terre -> vraie grotte). Sert a ne PAS passer en vue grotte
+// quand on est seulement sous la canopee d'une foret.
+static int CeilingKind(int x, int py, int z) {
+    void* bs = GetBlockSource();
+    if (!bs) return 0;
+    const int gb = Config::GetOffsets().bsGetBlockVtIdx;
+    static void* s_air = nullptr; static void* s_airBs = nullptr;
+    // On echantillonne le plafond sur un 3x3 autour du joueur (robuste aux puits/ravins :
+    // meme si la colonne du joueur est ouverte, les voisines voient la roche au-dessus).
+    void* ceils[9]; int nc = 0;
+    __try {
+        if (s_airBs != bs) { s_air = BsGetBlock(bs, gb, x, 330, z); s_airBs = bs; }
+        if (!s_air) return 0;
+        for (int dz = -1; dz <= 1; ++dz) for (int dx = -1; dx <= 1; ++dx) {
+            void* ceil = nullptr;
+            for (int y = py + 2; y <= py + 50; ++y) { void* b = BsGetBlock(bs, gb, x + dx, y, z + dz); if (b && b != s_air) { ceil = b; break; } }
+            ceils[nc++] = ceil;                            // nullptr = ciel sur cette colonne
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+
+    int solid = 0, foliage = 0;                            // classifie hors SEH (BlockNameOf a sa propre garde)
+    for (int i = 0; i < nc; ++i) {
+        if (!ceils[i]) continue;                           // ciel
+        char nm[80];
+        if (!BlockNameOf(ceils[i], nm, sizeof(nm))) continue;
+        if (IsFoliageName(nm)) ++foliage; else ++solid;
+    }
+    if (solid >= 6) return 2;                              // majorite rocheuse au-dessus -> grotte
+    if (foliage >= 3) return 1;                            // surtout du feuillage -> arbre (surface)
+    return 0;                                              // ciel / peu couvert -> surface
+}
+
+// Comme SurfaceHeight, mais renvoie aussi la couleur de carte du bloc de surface (0 = relief).
+bool Game::SurfaceColumn(int x, int z, int yTop, int yBottom, int& outY, uint32_t& outColor) {
+    outColor = 0;
+    void* bs = GetBlockSource();
+    if (!bs) return false;
+    const Offsets& o = Config::GetOffsets();
+    const int gb = o.bsGetBlockVtIdx;
+    if (yTop < yBottom) { const int t = yTop; yTop = yBottom; yBottom = t; }
+
+    static void* s_air = nullptr; static void* s_airBs = nullptr;
+    // On collecte les premiers blocs non-air en descendant (le haut d'abord). Classification
+    // hors SEH : __try ne contient que des lectures POD (pas de C2712).
+    void* cands[6]; int candY[6]; int nc = 0;
+    __try {
+        if (s_airBs != bs) { s_air = BsGetBlock(bs, gb, x, 330, z); s_airBs = bs; }
+        if (!s_air) return false;
+        for (int y = yTop; y >= yBottom && nc < 6; --y) {
+            void* blk = BsGetBlock(bs, gb, x, y, z);
+            if (blk && blk != s_air) { cands[nc] = blk; candY[nc] = y; ++nc; }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    if (nc == 0) return false;
+
+    // Premier vrai bloc de terrain du haut : on saute les decorations fines (fleur, herbe
+    // haute, cactus, culture...) pour prendre le sol en dessous. Classification mise en cache
+    // par type de bloc (BlockClassify) -> quasiment aucune lecture de nom en regime etabli.
+    int pick = nc - 1; uint32_t pickCol = 0;
+    for (int i = 0; i < nc; ++i) {
+        uint32_t col; bool deco, ok;
+        BlockClassify(cands[i], col, deco, ok);
+        if (!ok || !deco) { pick = i; pickCol = col; break; }   // nom illisible OU vrai terrain -> on prend
+        if (i == nc - 1) { pick = i; pickCol = col; }           // tout est deco -> le plus bas
+    }
+    outY = candY[pick];
+    outColor = pickCol;
+    return true;
+}
+
+// Assombrit une couleur ImU32 (0xFFBBGGRR) par un facteur.
+static uint32_t DimColor(uint32_t c, float f) {
+    unsigned r = (unsigned)((c & 0xFF) * f), g = (unsigned)(((c >> 8) & 0xFF) * f), b = (unsigned)(((c >> 16) & 0xFF) * f);
+    if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
+    return 0xFF000000u | (b << 16) | (g << 8) | r;
+}
+
+// Vue en coupe pour les grottes : a la hauteur du joueur, on classe chaque colonne en mur
+// (bloc plein -> couleur vive) ou ouvert (tunnel -> couleur du sol en dessous, assombrie).
+bool Game::CaveColumn(int x, int z, int playerY, int& outY, uint32_t& outColor) {
+    outColor = 0; outY = playerY;
+    void* bs = GetBlockSource();
+    if (!bs) return false;
+    const Offsets& o = Config::GetOffsets();
+    const int gb = o.bsGetBlockVtIdx;
+
+    static void* s_air = nullptr; static void* s_airBs = nullptr;
+    void* wallBlk = nullptr; void* floorBlk = nullptr; bool isWall = false; bool ok = true;
+    __try {
+        if (s_airBs != bs) { s_air = BsGetBlock(bs, gb, x, 330, z); s_airBs = bs; }
+        if (!s_air) ok = false;
+        else {
+            void* at = BsGetBlock(bs, gb, x, playerY, z);
+            void* above = BsGetBlock(bs, gb, x, playerY + 1, z);
+            if ((at && at != s_air) || (above && above != s_air)) { isWall = true; wallBlk = (at && at != s_air) ? at : above; }
+            else { for (int y = playerY - 1; y >= playerY - 16; --y) { void* bk = BsGetBlock(bs, gb, x, y, z); if (bk && bk != s_air) { floorBlk = bk; break; } } }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    if (!ok) return false;
+
+    if (isWall) {
+        uint32_t cc = BlockColorOf(wallBlk);
+        outColor = cc ? cc : (0xFF000000u | (128u << 16) | (120u << 8) | 120u);   // gris si nom inconnu
+    } else if (floorBlk) {
+        uint32_t cc = BlockColorOf(floorBlk);
+        outColor = DimColor(cc ? cc : (0xFF000000u | (100u << 16) | (96u << 8) | 92u), 0.5f);  // sol assombri
+    } else {
+        outColor = 0xFF000000u | (20u << 16) | (18u << 8) | 16u;   // vide profond (presque noir)
+    }
+    return true;
+}
+
+// Diagnostic : trouve l'offset de la couleur de carte. On lit le bloc sous les pieds du joueur,
+// puis on scanne son BlockLegacy a la recherche de 4 floats dans [0,1] (une couleur plausible).
+// L'utilisateur met le bloc connu (ex. herbe) sous ses pieds et repere l'offset "vert".
+void Game::DiagBlockMapColor() {
+    int bx, by, bz;
+    if (!Game::LastPlayerBlock(bx, by, bz)) {
+        LOG_INFO("DiagMapColor: position joueur inconnue. Joue/bouge quelques secondes (menu ferme), puis reouvre et reessaie.");
+        return;
+    }
+    void* bs = GetBlockSource();
+    if (!bs) { LOG_INFO("DiagMapColor: pas de BlockSource (offsets entities ?)"); return; }
+    const Offsets& o = Config::GetOffsets();
+    const int gb = o.bsGetBlockVtIdx;
+    // Vrai bloc de surface : premier bloc non-air en descendant depuis les pieds (evite de lire
+    // le bloc d'en dessous si on est legerement enfonce).
+    void* air = BsGetBlock(bs, gb, bx, 330, bz);
+    void* blk = nullptr; int usedY = by;
+    for (int y = by; y >= by - 4; --y) {
+        void* b = BsGetBlock(bs, gb, bx, y, bz);
+        if (b && b != air) { blk = b; usedY = y; break; }
+    }
+    if (!blk) { LOG_INFO("DiagMapColor: aucun bloc sous les pieds (bloc non charge ?)"); return; }
+    LOG_INFO("DiagMapColor: bloc @ %p (%d/%d/%d) -- recherche du NOM du bloc...", blk, bx, usedY, bz);
+
+    // On cherche une std::string qui ressemble a un identifiant de bloc ("grass", "sand",
+    // "stone"...) dans l'objet BlockLegacy pointe par le Block. Sans ambiguite, contrairement
+    // a la couleur. SafeReadPtr/SafeReadStdString sont gardes (pas de __try ici -> pas de C2712).
+    int logged = 0;
+    for (ptrdiff_t po = 0x8; po <= 0x68 && logged < 30; po += 8) {
+        uintptr_t blp = 0;
+        if (!MemReadable(reinterpret_cast<const char*>(blk) + po, sizeof(void*))) continue;
+        if (!SafeReadPtr(reinterpret_cast<uintptr_t>(blk) + po, blp) || !blp) continue;
+        void* bl = reinterpret_cast<void*>(blp);
+        if (!MemReadable(bl, 0x20)) continue;
+        for (ptrdiff_t off = 0; off <= 0x400 && logged < 30; off += 8) {
+            char nm[80];
+            if (!SafeReadStdString(bl, off, nm, sizeof(nm))) continue;
+            // Filtre "identifiant de bloc" : lettres minuscules / chiffres / _ / : / ., >= 3 lettres.
+            int len = 0, letters = 0; bool ok = true;
+            for (; nm[len]; ++len) {
+                const char ch = nm[len];
+                if (ch >= 'a' && ch <= 'z') ++letters;
+                else if (!((ch >= '0' && ch <= '9') || ch == '_' || ch == ':' || ch == '.')) { ok = false; break; }
+            }
+            if (ok && len >= 3 && len <= 40 && letters >= 3)
+                LOG_INFO("  NOM block_legacy_ptr=0x%llX  blocklegacy_name=0x%llX  = \"%s\"",
+                         (unsigned long long)po, (unsigned long long)off, nm), ++logged;
+        }
+    }
+    if (logged == 0)
+        LOG_INFO("DiagMapColor: aucun nom de bloc trouve. Reessaie sur un autre bloc, ou le nom est stocke ailleurs.");
+    else
+        LOG_INFO("DiagMapColor: repere la ligne dont le texte = le bloc (ex \"grass\",\"sand\",\"stone\",\"minecraft:dirt\"). "
+                 "Reporte block_legacy_ptr + blocklegacy_name dans offsets.ini [minimap].");
+}
+
+// Mini-map : (de)active le sampler terrain (appele chaque image par le rendu) et copie le cache.
+void Game::MinimapSetActive(bool active, int radiusBlocks) {
+    g_mmActive.store(active, std::memory_order_relaxed);
+    g_mmRadius.store(radiusBlocks, std::memory_order_relaxed);
+}
+// Snapshot PARESSEUX : ne recopie les maps que si le cache a change depuis la derniere fois
+// (compare la version). Retourne false si rien n'a change -> le rendu reutilise sa copie.
+bool Game::MinimapSnapshot(uint64_t& ver,
+                           std::unordered_map<long long, int>& outH,
+                           std::unordered_map<long long, uint32_t>& outC) {
+    if (g_mmVer.load(std::memory_order_acquire) == ver) return false;   // inchange : pas de copie
+    std::lock_guard<std::mutex> lk(g_mmMx);
+    outH = g_mmH;
+    outC = g_mmC;
+    ver = g_mmVer.load(std::memory_order_relaxed);                      // version de l'etat copie
+    return true;
+}
+bool Game::LastPlayerBlock(int& x, int& y, int& z) {
+    if (!g_lpValid.load(std::memory_order_relaxed)) return false;
+    x = g_lpx.load(std::memory_order_relaxed);
+    y = g_lpy.load(std::memory_order_relaxed);
+    z = g_lpz.load(std::memory_order_relaxed);
+    return true;
+}
+
 // Lit un std::string MSVC (SSO ou heap) a base+off, sans faute (VirtualQuery).
 // N'accepte que de l'ASCII imprimable (filtre le binaire). "" si invalide.
 static bool SafeReadStdString(void* base, ptrdiff_t off, char* out, int outN) {
@@ -1103,14 +1606,45 @@ bool Game::LocalPlayerCamera(float& eyeX, float& eyeY, float& eyeZ, float& pitch
     eyeY = posOld[1] + (pos[1] - posOld[1]) * t;
     eyeZ = posOld[2] + (pos[2] - posOld[2]) * t;
 
-    pitchDeg = 0.f; yawDeg = 0.f;
-    uintptr_t rot = 0;
+    // Rotation : lecture protegee. Si le pointeur n'est pas pret un tick (null / lecture qui
+    // faute / NaN), on NE retombe PAS a 0 (ce qui faisait pointer la fleche vers le bas) :
+    // on conserve le dernier cap valide. On ne met a jour qu'avec une valeur finie reellement lue.
+    static float s_yaw = 0.f, s_pitch = 0.f; static bool s_have = false;
+    uintptr_t rot = 0; float rp = 0.f, ry = 0.f; bool gotRot = false;
     if (SafeReadPtr(reinterpret_cast<uintptr_t>(lp) + o.actorRotation, rot) && rot) {
-        __try { pitchDeg = *reinterpret_cast<float*>(rot + 0); yawDeg = *reinterpret_cast<float*>(rot + 4); }
-        __except (EXCEPTION_EXECUTE_HANDLER) { }
+        __try { rp = *reinterpret_cast<float*>(rot + 0); ry = *reinterpret_cast<float*>(rot + 4); gotRot = true; }
+        __except (EXCEPTION_EXECUTE_HANDLER) { gotRot = false; }
+    }
+    // Deglitch (confirme par les logs) : sur certaines versions/serveurs, le thread du jeu remet
+    // la rotation a 0 puis reecrit la vraie valeur pendant son update. Notre lecture cote rendu
+    // tombe alors une frame sur deux sur 0.00 -> la carte saute au nord puis revient en boucle.
+    // On rejette une lecture ~0 quand le cap etabli en est loin (quand on regarde vraiment vers 0,
+    // s_yaw est deja ~0 donc la lecture est acceptee normalement).
+    if (gotRot && std::isfinite(rp) && std::isfinite(ry)) {
+        const bool spuriousZero = s_have && std::fabs(ry) < 0.05f && std::fabs(s_yaw) > 3.0f;
+        if (!spuriousZero) { s_pitch = rp; s_yaw = ry; s_have = true; }
+    }
+    pitchDeg = s_have ? s_pitch : 0.f;
+    yawDeg   = s_have ? s_yaw   : 0.f;
+
+    // Diagnostic yaw/carte : on journalise chaque SAUT de cap avec son contexte (valeur brute lue,
+    // pointeurs joueur/rotation, position). Permet de voir si le yaw spike alors qu'on est immobile,
+    // et d'ou vient le spike (lecture, pointeur qui change d'entite, etc.).
+    if (g_diagYaw.load(std::memory_order_relaxed)) {
+        static float dLast = 0.f; static bool dHave = false; static uint64_t dT = 0;
+        const uint64_t now2 = GetTickCount64();
+        float d = yawDeg - dLast; while (d > 180.f) d -= 360.f; while (d < -180.f) d += 360.f;
+        if (!dHave || (fabsf(d) > 2.0f && now2 - dT > 15)) {
+            LOG_INFO("DIAGYAW yaw=%.2f raw=%.2f d=%+.2f gotRot=%d finite=%d lp=%p rotPtr=0x%llX pos=%.2f/%.2f/%.2f",
+                     yawDeg, ry, dHave ? d : 0.f, (int)gotRot,
+                     (int)(gotRot && std::isfinite(ry)), lp, (unsigned long long)rot, eyeX, eyeY, eyeZ);
+            dLast = yawDeg; dHave = true; dT = now2;
+        }
     }
     return true;
 }
+
+void Game::SetDiagYaw(bool on) { g_diagYaw.store(on, std::memory_order_relaxed); }
 
 bool Game::GetRawMatrices(float view[16], float proj[16]) {
     const Offsets& o = Config::GetOffsets();
