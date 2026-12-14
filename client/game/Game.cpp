@@ -1285,6 +1285,23 @@ bool Game::SurfaceColumn(int x, int z, int yTop, int yBottom, int& outY, uint32_
             void* blk = BsGetBlock(bs, gb, x, y, z);
             if (blk && blk != s_air) { cands[nc] = blk; candY[nc] = y; ++nc; }
         }
+        // Rien dans la fenetre (joueur tres haut : vol, pilier, elytres) : on continue a
+        // descendre par pas de 4 jusqu'au premier bloc, puis on rescanne finement autour.
+        if (nc == 0 && yBottom > -64) {
+            int y = yBottom - 4; void* b = nullptr;
+            while (y > -64) {
+                b = BsGetBlock(bs, gb, x, y, z);
+                if (b && b != s_air) break;
+                y -= 4;
+            }
+            if (y < -64) y = -64;
+            const int top = (y + 3 < yBottom) ? y + 3 : yBottom - 1;   // y+4 etait de l'air
+            const int bot = (y - 24 < -64) ? -64 : y - 24;
+            for (int yy = top; yy >= bot && nc < 6; --yy) {
+                void* blk = BsGetBlock(bs, gb, x, yy, z);
+                if (blk && blk != s_air) { cands[nc] = blk; candY[nc] = yy; ++nc; }
+            }
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     if (nc == 0) return false;
 
