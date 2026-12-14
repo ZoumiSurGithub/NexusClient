@@ -142,6 +142,8 @@ struct Offsets {
     std::string tpNametagSig;
     std::string getPerspectiveSig;                // Options::getPerspective (0=1ere pers.)
     ptrdiff_t   optionsOffset = 0xE00;            // ClientInstance -> Options*
+    // Liste des entites (1.26.70+) : hash du pool EnTT "ActorOwner" (payload = Actor*).
+    unsigned int actorOwnerHash = 0x85B93800u;
 };
 
 constexpr const char* kDiscordClientId = "1570931183657685075";   // application Discord "Nexus"

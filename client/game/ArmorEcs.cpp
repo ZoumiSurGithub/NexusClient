@@ -88,6 +88,29 @@ int Nexus_ListComponents(void* actor, unsigned int* hashes, void** ptrs, int max
     return n;
 }
 
+// Tous les Actor* du registre client : pool "ActorOwner" (hash 0x85B93800 en 1.26.70),
+// payload = Actor* (8 octets). Lecture seule, aucun appel de fonction du jeu.
+int Nexus_ListActors(void* localPlayer, unsigned int ownerHash, void** out, int maxN) {
+    if (!localPlayer || !out || maxN <= 0) return 0;
+    auto* ctx = reinterpret_cast<EntityContext*>(reinterpret_cast<char*>(localPlayer) + 0x8);
+    auto& reg = ctx->enttRegistry;
+    int n = 0;
+    for (auto&& cur : reg.storage()) {
+        if (static_cast<unsigned int>(cur.first) != ownerHash) continue;
+        auto& set = cur.second;
+        for (auto it = set.begin(); it != set.end() && n < maxN; ++it) {
+            const auto ent = *it;
+            if (!set.contains(ent)) continue;              // tombstones (in_place_delete)
+            const void* slot = set.value(ent);
+            if (!slot) continue;
+            void* actor = *reinterpret_cast<void* const*>(slot);
+            if (actor) out[n++] = actor;
+        }
+        break;
+    }
+    return n;
+}
+
 void* Nexus_GetHeldStack(void* localPlayer, const NxItemCfg* cfg) {
     if (!localPlayer) return nullptr;
     void* supplies = *reinterpret_cast<void**>(reinterpret_cast<char*>(localPlayer) + cfg->suppliesOff);

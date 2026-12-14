@@ -177,6 +177,7 @@ void Config::LoadOffsets() {
     o.levelActorListVtIdx  = static_cast<int>(ReadInt(f.c_str(), L"entities", L"vtable_getRuntimeActorList", 0x145));
     o.levelActorStorage    = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"level_actor_storage", 0x4B8));
     o.actorResolverRva     = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_resolver_rva", 0x32B47A0));
+    o.actorOwnerHash       = static_cast<unsigned int>(ReadInt(f.c_str(), L"entities", L"actor_owner_hash", 0x85B93800LL));
     o.actorStateVector     = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_statevector", 0x248));
     o.actorRotation        = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_rotation", 0x258));
     o.actorRenderPos       = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_renderpos", 0x5B0));

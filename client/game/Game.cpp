@@ -722,16 +722,6 @@ void Game::Shutdown() {
 
 namespace {
     // Marche ClientInstance -> Minecraft -> GameSession -> Level (0 si indisponible).
-    uintptr_t ResolveLevelPtr() {
-        const Offsets& o = Config::GetOffsets();
-        uintptr_t ci = reinterpret_cast<uintptr_t>(ItemRender::ClientInstance());
-        if (!ci) return 0;
-        uintptr_t mc = 0, gs = 0, level = 0;
-        if (!SafeReadPtr(ci + o.ciMinecraft, mc) || !mc) return 0;
-        if (!SafeReadPtr(mc + o.mcGameSession, gs) || !gs) return 0;
-        if (!SafeReadPtr(gs + o.gsLevel, level) || !level) return 0;
-        return level;
-    }
     bool ReadActorPos(uintptr_t actor, float& x, float& y, float& z) {
         const Offsets& o = Config::GetOffsets();
         // 1) Position physique (StateVector) : la reference, toujours valide.
@@ -785,37 +775,32 @@ int Game::CollectEntities(EntityInfo* out, int maxCount) {
     if (!out || maxCount <= 0) return 0;
     const Offsets& o = Config::GetOffsets();
     void* lp = ResolvePlayer();
+    if (!lp) return 0;
+    // 1.26.70 : la chaine ClientInstance -> Minecraft -> GameSession -> Level et la fonction
+    // "resolveur" (RVA fixe) ont change. On lit directement le registre EnTT du client : le
+    // pool "ActorOwner" (hash actor_owner_hash) contient un Actor* par entite connue.
+    // Aucun appel de fonction du jeu.
+    static void* actors[1024];
+    int na = 0;
+    __try { na = Nexus_ListActors(lp, o.actorOwnerHash, actors, 1024); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
     const uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
-    using ResolveFn = void* (__fastcall*)(void* storage, uint64_t key, long long zero);
-    auto resolve = reinterpret_cast<ResolveFn>(base + o.actorResolverRva);
+    const uintptr_t size = ModuleSize();
     int n = 0;
-    __try {
-        uintptr_t level = ResolveLevelPtr();
-        if (!level) return 0;
-        uintptr_t storage = 0, sentinel = 0;
-        if (!SafeReadPtr(level + o.levelActorStorage, storage) || !storage) return 0;
-        if (!SafeReadPtr(storage + 0x10, sentinel) || !sentinel) return 0;
-        uintptr_t node = 0; SafeReadPtr(sentinel, node);
-        int guard = 0;
-        while (node && node != sentinel && guard++ < 20000 && n < maxCount) {
-            uintptr_t key = 0;
-            if (SafeReadPtr(node + 0x10, key)) {
-                void* actor = resolve(reinterpret_cast<void*>(storage), key, 0);
-                float x, y, z;
-                if (actor && ReadActorPos(reinterpret_cast<uintptr_t>(actor), x, y, z)) {
-                    EntityInfo& e = out[n++];
-                    e.actor = actor; e.x = x; e.y = y; e.z = z;
-                    e.height = ReadTopOffset(reinterpret_cast<uintptr_t>(actor), 1.9f);
-                    e.isPlayer = (actor == lp);
-                    // La vie (ECS, code C++) est lue APRES, hors de ce bloc __try :
-                    // melanger SEH et deroulement d'objets C++ ici casse l'execution.
-                    e.hasHealth = false; e.health = 0.f; e.maxHealth = 0.f;
-                }
-            }
-            uintptr_t next = 0; if (!SafeReadPtr(node, next)) break;
-            node = next;
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) { }
+    for (int i = 0; i < na && n < maxCount; ++i) {
+        void* actor = actors[i];
+        uintptr_t vt = 0;
+        if (!SafeReadPtr(reinterpret_cast<uintptr_t>(actor), vt) || vt < base || vt >= base + size) continue;
+        float x, y, z;
+        if (!ReadActorPos(reinterpret_cast<uintptr_t>(actor), x, y, z)) continue;   // entite en cours de suppression
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
+        EntityInfo& e = out[n++];
+        e.actor = actor; e.x = x; e.y = y; e.z = z;
+        e.height = ReadTopOffset(reinterpret_cast<uintptr_t>(actor), 1.9f);
+        e.isPlayer = (actor == lp);
+        // La vie (ECS, code C++) est lue APRES, hors de ce bloc.
+        e.hasHealth = false; e.health = 0.f; e.maxHealth = 0.f;
+    }
     return n;
 }
 

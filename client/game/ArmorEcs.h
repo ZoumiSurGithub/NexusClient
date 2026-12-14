@@ -38,3 +38,5 @@ void* Nexus_GetHeldStack(void* localPlayer, const NxItemCfg* cfg);
 int   Nexus_CountMatching(void* localPlayer, const NxItemCfg* cfg, void* refStack);
 // Remplit hashes[]/ptrs[] avec les composants presents sur l'entite. Renvoie le nombre.
 int   Nexus_ListComponents(void* actor, unsigned int* hashes, void** ptrs, int maxN);
+// Tous les Actor* connus du client (pool EnTT "ActorOwner" de hash ownerHash).
+int   Nexus_ListActors(void* localPlayer, unsigned int ownerHash, void** out, int maxN);
