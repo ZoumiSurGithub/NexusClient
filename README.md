@@ -10,7 +10,7 @@
 
 ---
 
-Nexus est un client pour Minecraft Bedrock (Windows) composé d'un **launcher moderne** et de **modules en jeu** (HUD, FPS, zoom, mini-carte…). Il télécharge et installe la version de Minecraft voulue, puis injecte le client sur les versions prises en charge.
+Nexus est un client pour Minecraft Bedrock (Windows) composé d'un **launcher moderne** et de **modules en jeu** (HUD, FPS, zoom, barres de vie…). Il télécharge et installe la version de Minecraft voulue, puis injecte le client sur les versions prises en charge.
 
 ## Le launcher
 
@@ -29,7 +29,7 @@ Nexus est un client pour Minecraft Bedrock (Windows) composé d'un **launcher mo
 <img src="docs/images/modules.png" alt="Modules en jeu" width="760">
 </div>
 
-Compteur FPS, CPS / combo / reach, mini-carte, zoom, HUD armure, auto-sprint, Rich Presence Discord, apparence **Rainbow**… Les modules s'activent à la demande depuis le menu (touche **Inser**).
+Compteur FPS, CPS / combo / reach, barres de vie, zoom, HUD armure, auto-sprint, Rich Presence Discord, apparence **Rainbow**… Les modules s'activent à la demande depuis le menu (touche **Inser**).
 
 ## Connexions rapides
 

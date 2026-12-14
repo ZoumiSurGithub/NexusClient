@@ -50,6 +50,9 @@ namespace {
 
     Network::ServerInfo g_server;                   // serveur actuel
     ULONGLONG g_lastPing = 0;
+    ULONGLONG g_lastRemote = 0;                     // dernier paquet vers une destination distante "active"
+    bool g_hooksOk = false;                         // tous les hooks indispensables a la detection sont poses
+    bool g_initDone = false;
 
     // ---- Utilitaires -------------------------------------------------------------
     bool FormatAddr(const sockaddr* sa, std::string& ip, uint16_t& port) {
@@ -94,6 +97,9 @@ namespace {
         d.lastSeen = now;
         if (now - d.windowStart > 5000) { d.lastWindowCount = d.windowCount; d.windowCount = 0; d.windowStart = now; }
         ++d.windowCount;
+        // Quelques paquets suffisent (bien avant le seuil de detection du serveur) : des le
+        // debut de la connexion a un serveur, les fonctions "solo uniquement" se coupent.
+        if (std::max(d.windowCount, d.lastWindowCount) >= 3) g_lastRemote = now;
     }
 
     bool IsUdp(SOCKET s) {
@@ -180,13 +186,15 @@ namespace {
     }
 
     template <class T>
-    void HookWs(const char* name, T detour, T* original) {
+    bool HookWs(const char* name, T detour, T* original) {
         void* target = nullptr;
         if (MH_CreateHookApiEx(L"ws2_32", name, reinterpret_cast<void*>(detour), reinterpret_cast<void**>(original),
-                               &target) == MH_OK && MH_EnableHook(target) == MH_OK)
+                               &target) == MH_OK && MH_EnableHook(target) == MH_OK) {
             LOG_INFO("Hook reseau %s installe", name);
-        else
-            LOG_WARN("Hook reseau %s impossible", name);
+            return true;
+        }
+        LOG_WARN("Hook reseau %s impossible", name);
+        return false;
     }
 
     // ---- Ping RakNet ----------------------------------------------------------------
@@ -281,13 +289,18 @@ namespace {
 }
 
 void Network::Init() {
-    HookWs("sendto", &Hk_sendto, &o_sendto);
-    HookWs("WSASendTo", &Hk_WSASendTo, &o_WSASendTo);
-    HookWs("connect", &Hk_connect, &o_connect);
-    HookWs("send", &Hk_send, &o_send);
-    HookWs("WSASend", &Hk_WSASend, &o_WSASend);
-    HookWs("bind", &Hk_bind, &o_bind);
-    HookWs("closesocket", &Hk_closesocket, &o_closesocket);
+    // Sans ces hooks, on ne verrait pas le trafic vers un serveur : les fonctions "solo
+    // uniquement" restent alors bloquees (ferme par defaut).
+    bool ok = true;
+    ok &= HookWs("sendto", &Hk_sendto, &o_sendto);
+    ok &= HookWs("WSASendTo", &Hk_WSASendTo, &o_WSASendTo);
+    ok &= HookWs("connect", &Hk_connect, &o_connect);
+    ok &= HookWs("send", &Hk_send, &o_send);
+    ok &= HookWs("WSASend", &Hk_WSASend, &o_WSASend);
+    ok &= HookWs("bind", &Hk_bind, &o_bind);
+    ok &= HookWs("closesocket", &Hk_closesocket, &o_closesocket);
+    { std::lock_guard lock(g_mutex); g_hooksOk = ok; g_initDone = true; }
+    if (!ok) LOG_WARN("Detection serveur incomplete : barres de vie / radar / grottes bloques");
     HookWs("getaddrinfo", &Hk_getaddrinfo, &o_getaddrinfo);
     HookWs("GetAddrInfoW", &Hk_GetAddrInfoW, &o_GetAddrInfoW);
 }
@@ -360,4 +373,26 @@ std::string Network::DebugText() {
     else
         snprintf(buf, sizeof(buf), "Pas de serveur detecte%s", g_hostSockets.empty() ? "" : " (monde local ouvert)");
     return buf;
+}
+
+// Delai pendant lequel on reste bloque apres le dernier trafic distant : evite qu'une
+// courte pause du trafic (chargement, lag) ne reactive les fonctions sur un serveur.
+static constexpr ULONGLONG kRemoteGraceMs = 15000;
+
+static const char* SoloBlockReasonLocked() {
+    if (!g_initDone || !g_hooksOk) return "détection du serveur indisponible";
+    if (g_server.active)           return "désactivé sur les serveurs";
+    if (g_lastRemote && GetTickCount64() - g_lastRemote < kRemoteGraceMs) return "désactivé sur les serveurs";
+    if (g_hostSockets.empty())     return "monde solo non détecté (relance ton monde)";
+    return "";
+}
+
+bool Network::SoloFeaturesAllowed() {
+    std::lock_guard lock(g_mutex);
+    return SoloBlockReasonLocked()[0] == 0;
+}
+
+const char* Network::SoloFeaturesReason() {
+    std::lock_guard lock(g_mutex);
+    return SoloBlockReasonLocked();
 }

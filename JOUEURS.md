@@ -1,6 +1,6 @@
 # Nexus – Client Minecraft Bedrock
 
-Client pour **Minecraft Bedrock sur Windows** : HUD d'armure, compteur FPS, mini-carte, zoom, commandes rapides, Rich Presence Discord…
+Client pour **Minecraft Bedrock sur Windows** : HUD d'armure, compteur FPS, barres de vie, zoom, commandes rapides, Rich Presence Discord…
 
 Créé par **Claude** (Anthropic) · signatures et tests : **Zoumi**.
 *Nexus n'est ni affilié ni approuvé par Mojang ou Microsoft.*
@@ -31,11 +31,11 @@ Lance toujours Minecraft **avec `NexusLauncher.exe`** pour avoir Nexus.
 
 Le launcher vérifie les mises à jour **à chaque lancement**. Quand une nouvelle version existe, elle est **obligatoire** : le launcher la télécharge, vérifie son intégrité, l'installe puis redémarre tout seul. Tes réglages sont conservés : ils sont rangés dans `%APPDATA%\Nexus` (réglages, commandes, journal), donc ils survivent même à une désinstallation.
 
-Après une mise à jour de **Minecraft**, certaines fonctions (armure, mini-carte, zoom…) peuvent être grisées le temps qu'une mise à jour de Nexus sorte : le reste continue de marcher.
+Après une mise à jour de **Minecraft**, certaines fonctions (armure, barres de vie, zoom…) peuvent être grisées le temps qu'une mise à jour de Nexus sorte : le reste continue de marcher.
 
 ## Sur les serveurs
 
-Nexus n'ajoute pas d'avantage injuste : rien ne s'affiche à travers les murs (pas de barres de vie des entités, pas de mobs ni de joueurs sur la mini-carte, pas de vue des grottes). Mais certains serveurs interdisent **tout** client modifié. Respecte les règles des serveurs sur lesquels tu joues.
+Nexus n'ajoute pas d'avantage injuste en multijoueur : les barres de vie, les mobs et joueurs de la mini-carte et la vue des grottes ne marchent qu'en **solo** et se coupent automatiquement dès que tu rejoins un serveur, un Realm ou le monde d'un ami. Mais certains serveurs interdisent **tout** client modifié. Respecte les règles des serveurs sur lesquels tu joues.
 
 ## Désinstaller
 
