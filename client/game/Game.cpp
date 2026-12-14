@@ -1110,6 +1110,9 @@ static bool SafeReadStdString(void* base, ptrdiff_t off, char* out, int outN);  
 static uint32_t NameToColor(const char* n) {
     struct Rule { const char* key; unsigned char r, g, b; };
     static const Rule rules[] = {
+        // Variantes a tester AVANT les mots generiques ("leaves", "moss", "oak"...).
+        { "pale_oak_leaves", 118, 124, 112 }, { "pale_moss", 108, 116, 100 }, { "pale_hanging", 108, 116, 100 },
+        { "pale_oak",  222, 214, 206 }, { "cherry_leaves", 232, 170, 196 }, { "azalea_leaves", 92, 128, 50 },
         { "water",      42,  98, 170 }, { "lava",      230, 120,  40 }, { "kelp",      40, 110,  90 },
         { "seagrass",   54, 120,  70 },
         { "red_sand",  190, 110,  65 }, { "sandstone", 216, 203, 155 }, { "sand",     219, 211, 160 },
