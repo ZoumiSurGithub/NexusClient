@@ -1110,6 +1110,9 @@ static bool SafeReadStdString(void* base, ptrdiff_t off, char* out, int outN);  
 static uint32_t NameToColor(const char* n) {
     struct Rule { const char* key; unsigned char r, g, b; };
     static const Rule rules[] = {
+        // Variantes a tester AVANT les mots generiques ("leaves", "moss", "oak"...).
+        { "pale_oak_leaves", 118, 124, 112 }, { "pale_moss", 108, 116, 100 }, { "pale_hanging", 108, 116, 100 },
+        { "pale_oak",  222, 214, 206 }, { "cherry_leaves", 232, 170, 196 }, { "azalea_leaves", 92, 128, 50 },
         { "water",      42,  98, 170 }, { "lava",      230, 120,  40 }, { "kelp",      40, 110,  90 },
         { "seagrass",   54, 120,  70 },
         { "red_sand",  190, 110,  65 }, { "sandstone", 216, 203, 155 }, { "sand",     219, 211, 160 },
@@ -1284,6 +1287,23 @@ bool Game::SurfaceColumn(int x, int z, int yTop, int yBottom, int& outY, uint32_
         for (int y = yTop; y >= yBottom && nc < 6; --y) {
             void* blk = BsGetBlock(bs, gb, x, y, z);
             if (blk && blk != s_air) { cands[nc] = blk; candY[nc] = y; ++nc; }
+        }
+        // Rien dans la fenetre (joueur tres haut : vol, pilier, elytres) : on continue a
+        // descendre par pas de 4 jusqu'au premier bloc, puis on rescanne finement autour.
+        if (nc == 0 && yBottom > -64) {
+            int y = yBottom - 4; void* b = nullptr;
+            while (y > -64) {
+                b = BsGetBlock(bs, gb, x, y, z);
+                if (b && b != s_air) break;
+                y -= 4;
+            }
+            if (y < -64) y = -64;
+            const int top = (y + 3 < yBottom) ? y + 3 : yBottom - 1;   // y+4 etait de l'air
+            const int bot = (y - 24 < -64) ? -64 : y - 24;
+            for (int yy = top; yy >= bot && nc < 6; --yy) {
+                void* blk = BsGetBlock(bs, gb, x, yy, z);
+                if (blk && blk != s_air) { cands[nc] = blk; candY[nc] = yy; ++nc; }
+            }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     if (nc == 0) return false;
