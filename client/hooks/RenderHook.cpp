@@ -5,6 +5,7 @@
 #include "core/Config.h"
 #include "modules/Screenshot.h"
 #include "ui/Ui.h"
+#include "ui/DetachedMenu.h"
 
 #include <windows.h>
 #include <d3d11.h>
@@ -48,6 +49,7 @@ namespace {
     enum class Api { None, DX11, DX12 };
     Api  g_api = Api::None;
     bool g_ready = false;
+    ImGuiContext* g_gameCtx = nullptr;   // contexte ImGui du jeu (la fenetre detachee a le sien)
     bool g_initFailed = false;
     HWND g_hwnd = nullptr;
     std::atomic<bool> g_shutdownRequested{ false };
@@ -400,7 +402,8 @@ namespace {
         g_hwnd = desc.OutputWindow ? desc.OutputWindow : FindGameWindow();
         if (!g_hwnd) { LOG_ERROR("Fenetre du jeu introuvable"); g_initFailed = true; return false; }
 
-        ImGui::CreateContext();
+        g_gameCtx = ImGui::CreateContext();
+        ImGui::SetCurrentContext(g_gameCtx);
         SetupImGuiStyle();
         ImGui_ImplWin32_Init(g_hwnd);
 
@@ -422,7 +425,8 @@ namespace {
             if (g_api == Api::DX12) { WaitGpuIdle(); ImGui_ImplDX12_Shutdown(); }
             else ImGui_ImplDX11_Shutdown();
             ImGui_ImplWin32_Shutdown();
-            ImGui::DestroyContext();
+            ImGui::DestroyContext(g_gameCtx);
+            g_gameCtx = nullptr;
         }
         for (Frame& f : g_frames) { SafeRelease(f.backBuffer); SafeRelease(f.allocator); }
         g_frames.clear();
@@ -436,9 +440,17 @@ namespace {
 
     std::atomic<bool> g_occluded{ false };   // image precedente occultee (autre appli plein ecran)
 
+    void RenderFrame(IDXGISwapChain* sc);
+
     void OnPresent(IDXGISwapChain* sc) {
         if (g_shutdownRequested) {
-            if (!g_shutdownComplete) { Cleanup(); g_shutdownComplete = true; }
+            if (!g_shutdownComplete) {
+                Ui::LockFrame();
+                if (g_gameCtx) ImGui::SetCurrentContext(g_gameCtx);
+                Cleanup();
+                Ui::UnlockFrame();
+                g_shutdownComplete = true;
+            }
             return;
         }
         if (g_initFailed) return;
@@ -482,10 +494,20 @@ namespace {
         // swapchain : on laisse le jeu presenter seul, sans overlay, jusqu'au retour au calme.
         if (GetTickCount64() < g_transitionUntil.load()) return;
 
+        // Verrou d'image partage avec la fenetre detachee du menu (son propre contexte ImGui) :
+        // on choisit NOTRE contexte et personne d'autre ne dessine pendant cette image.
+        Ui::LockFrame();
         if (!g_ready) {
             g_ready = TryInit(sc);
-            if (!g_ready) return;
+            if (!g_ready) { Ui::UnlockFrame(); return; }
         }
+        ImGui::SetCurrentContext(g_gameCtx);
+        RenderFrame(sc);
+        Ui::UnlockFrame();
+    }
+
+    // Une image de l'overlay (appelee sous Ui::LockFrame, contexte du jeu courant).
+    void RenderFrame(IDXGISwapChain* sc) {
 
         // Filet de securite : un changement d'ecran/resolution, un passage plein ecran ou une
         // perte de peripherique peut rendre le swapchain invalide le temps d'une image. Si notre
@@ -550,6 +572,8 @@ namespace {
     thread_local bool t_inPresent = false;
 
     HRESULT STDMETHODCALLTYPE HkPresent(IDXGISwapChain* sc, UINT sync, UINT flags) {
+        // La fenetre detachee du menu presente son PROPRE swapchain (DX11) : ce n'est pas le jeu.
+        if (DetachedMenu::IsOwnThread()) return o_Present(sc, sync, flags);
         if (t_inPresent) return o_Present(sc, sync, flags);
         t_inPresent = true;
         if (!(flags & DXGI_PRESENT_TEST)) OnPresent(sc);
@@ -560,6 +584,7 @@ namespace {
     }
 
     HRESULT STDMETHODCALLTYPE HkPresent1(IDXGISwapChain1* sc, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS* p) {
+        if (DetachedMenu::IsOwnThread()) return o_Present1(sc, sync, flags, p);
         if (t_inPresent) return o_Present1(sc, sync, flags, p);
         t_inPresent = true;
         if (!(flags & DXGI_PRESENT_TEST)) OnPresent(sc);
@@ -570,6 +595,7 @@ namespace {
     }
 
     HRESULT STDMETHODCALLTYPE HkSetFullscreenState(IDXGISwapChain* sc, BOOL fs, IDXGIOutput* out) {
+        if (DetachedMenu::IsOwnThread()) return o_SetFullscreen(sc, fs, out);
         ArmTransition(1200);   // bascule plein ecran <-> fenetre : grosse reconfiguration
         const HRESULT hr = o_SetFullscreen(sc, fs, out);
         ArmTransition(1200);
@@ -577,6 +603,7 @@ namespace {
     }
 
     HRESULT STDMETHODCALLTYPE HkResizeBuffers(IDXGISwapChain* sc, UINT count, UINT w, UINT h, DXGI_FORMAT fmt, UINT flags) {
+        if (DetachedMenu::IsOwnThread()) return o_ResizeBuffers(sc, count, w, h, fmt, flags);
         ArmTransition(800);   // le swapchain change : pas de rendu overlay pendant la transition
         // Changement d'ecran / de resolution / bascule plein ecran : on libere nos references
         // aux back buffers AVANT le resize (obligatoire en DX12), puis on les recree. Tout est

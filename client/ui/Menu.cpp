@@ -1,5 +1,6 @@
-// Menu Nexus : barre laterale de categories + modules sous forme de cartes
-// avec interrupteurs animes. Couleur d'accent personnalisable (Parametres).
+// Menu Nexus : barre laterale de categories, barre du haut (recherche, statut serveur,
+// detacher), liste des modules avec interrupteurs et panneau de reglages a droite.
+// Le menu peut aussi s'afficher dans sa propre fenetre Windows (voir DetachedMenu.cpp).
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "Ui.h"
 #include "Client.h"
@@ -11,6 +12,7 @@
 #include "hooks/MouseBlock.h"
 #include "hooks/InputHook.h"
 #include "hooks/FocusGrab.h"
+#include "ui/DetachedMenu.h"
 #include "modules/HealthBars.h"
 #include "modules/Stats.h"
 #include "modules/Zoom.h"
@@ -34,11 +36,12 @@
 #include <cstring>
 #include <vector>
 #include <unordered_map>
+#include <mutex>
+#include <string>
 
 namespace {
     std::atomic<bool> g_menuOpen{ false };
     bool g_wasOpen = false;
-    int  g_tab = 0;
 
     float g_cardX0 = 0.f, g_cardW = 0.f; // geometrie de la carte en cours (pour aligner les lignes)
 
@@ -161,37 +164,6 @@ namespace {
         return changed;
     }
 
-    bool SidebarButton(const char* label, bool selected, const char* badge = nullptr) {
-        const ImVec2 size(ImGui::GetContentRegionAvail().x, 36.f);
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        const bool pressed = ImGui::InvisibleButton(label, size);
-        const bool hovered = ImGui::IsItemHovered();
-
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        if (selected)     dl->AddRectFilled(p, p + size, U32(Accent(0.16f)), 8.f);
-        else if (hovered) dl->AddRectFilled(p, p + size, IM_COL32(255, 255, 255, 10), 8.f);
-        if (selected)     dl->AddRectFilled({ p.x, p.y + 9.f }, { p.x + 3.f, p.y + size.y - 9.f }, U32(Accent()), 2.f);
-
-        // Onglet dev : libelle en italique simule (legere inclinaison impossible ici) -> couleur attenuee + point
-        const ImU32 textCol = badge ? IM_COL32(150, 160, 185, 255)
-                                    : U32(selected ? kText : (hovered ? Mix(kTextDim, kText, 0.5f) : kTextDim));
-        const ImVec2 textPos(p.x + 16.f, p.y + (size.y - ImGui::GetTextLineHeight()) * 0.5f);
-        dl->AddText(textPos, badge && selected ? U32(kText) : textCol, label);
-
-        // Badge "DEV" a droite
-        if (badge) {
-            const ImVec4 devc(0.55f, 0.75f, 1.0f, 1.f);   // bleu "dev"
-            const float fs = ImGui::GetFontSize() * 0.62f;
-            const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0.f, badge);
-            const float px = 5.f, py = 2.f;
-            const ImVec2 bmax(p.x + size.x - 10.f, p.y + (size.y - ts.y) * 0.5f - py + ts.y + py * 2.f);
-            const ImVec2 bmin(bmax.x - ts.x - px * 2.f, p.y + (size.y - ts.y) * 0.5f - py);
-            dl->AddRect(bmin, bmax, U32(ImVec4(devc.x, devc.y, devc.z, 0.55f)), (ts.y + py * 2.f) * 0.5f, 0, 1.f);
-            dl->AddText(ImGui::GetFont(), fs, { bmin.x + px, bmin.y + py }, U32(devc), badge);
-        }
-        return pressed;
-    }
-
     // Carte de module : titre, description, interrupteur a droite.
     // Renvoie true si le contenu (reglages) doit etre affiche.
     std::unordered_map<std::string, bool> g_expanded;   // etat deplie/replie par carte
@@ -292,7 +264,7 @@ namespace {
     void RowLabel(const char* label) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(label);
-        ImGui::SameLine(g_cardX0 + g_cardW * 0.40f);
+        ImGui::SameLine(g_cardX0 + g_cardW * 0.42f);
         ImGui::SetNextItemWidth(-FLT_MIN);
     }
 
@@ -315,7 +287,7 @@ namespace {
         ImGui::TextUnformatted(label);
         ImGui::SameLine(0.f, 5.f);
         HelpMarker(help);
-        ImGui::SameLine(g_cardX0 + g_cardW * 0.40f);
+        ImGui::SameLine(g_cardX0 + g_cardW * 0.42f);
         ImGui::SetNextItemWidth(-FLT_MIN);
     }
 
@@ -432,8 +404,8 @@ namespace {
         // Libelle a gauche, rectangle centre dans l'espace a droite.
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Position");
-        const float availX0 = g_cardX0 + g_cardW * 0.40f;
-        const float availW  = g_cardW - g_cardW * 0.40f;
+        const float availX0 = g_cardX0 + g_cardW * 0.42f;
+        const float availW  = g_cardW - g_cardW * 0.42f;
         const float pickerW = 168.f;
         const float off = (availW - pickerW) * 0.5f;
         ImGui::SameLine(availX0 + (off > 0.f ? off : 0.f));
@@ -603,191 +575,143 @@ namespace {
     }
 
     // ---- Pages ------------------------------------------------------------------
-    void PageVisual(Settings& s) {
-        ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
-        ImGui::TextWrapped("Les badges LOURD / MOYEN signalent les modules les plus gourmands en ressources (à désactiver sur un petit PC).");
-        ImGui::PopStyleColor();
-        ImGui::Dummy({ 0.f, 6.f });
-        const char* armorDesc = Game::IsConfigured()
-            ? "Usure de chaque pièce et de l'objet en main."
-            : "Offsets à compléter : visible seulement en mode démo.";
-        if (BeginCard("##armor", "Durabilité de l'armure", armorDesc, &s.armorEnabled, true, true, false, 1)) {
-            static const char* layouts[] = { "Vertical", "Horizontal" };
-            static const char* modes[] = { "Valeur", "%", "Les deux" };
-            static const char* idmodes[] = { "Nom", "Icône" };
-            PosControls("armor", s.armorAnchor, s.armorMargin, s.armorHotbarY, &s.scale, 0.5f, 2.5f, &s.armorBgAlpha);
-            ImGui::Dummy({ 0.f, 2.f });
-            RowLabel("Disposition");   Segmented("layout", &s.layout, layouts, 2);
-            RowLabel("Libellé");       Segmented("armidmode", &s.armorDisplayMode, idmodes, 2);
-            RowLabel("Affichage");     Segmented("mode", &s.valueMode, modes, 3);
-            RowLabel("Alerte sous");   ImGui::SliderInt("##low", &s.lowThreshold, 0, 50, "%d %%");
-            RowToggle("Objet en main", &s.showHeldItem);
-        }
-        EndCard();
-
-        {
-            const bool ok = HealthBars::IsConfigured();
-            char desc[320];
-            if (ok) snprintf(desc, sizeof(desc), "Barre de vie au-dessus des entités proches.");
-            else    snprintf(desc, sizeof(desc), "Manque dans offsets.ini [entities] : %s", HealthBars::MissingText());
-            if (BeginCard("##health", "Barres de vie", desc, &s.healthEnabled, ok, true, false, 2)) {
-                SoloOnlyNote("Solo uniquement : les barres sont coupées automatiquement dès que tu es sur un serveur.");
-                ImGui::TextDisabled("Afficher pour");
-                RowToggle("Animaux (vaches, cochons, loups...)", &s.hpAnimals);
-                RowToggle("Monstres (zombies, squelettes...)", &s.hpMonsters);
-                RowToggle("Autres (villageois, golems...)", &s.hpOthers);
-                ImGui::Dummy({ 0.f, 2.f });
-                ImGui::Separator();
-                ImGui::Dummy({ 0.f, 2.f });
-                RowLabel("Distance max");  RecoSliderFloat("##hpdist", &s.hpMaxDistance, 4.f, 64.f, "%.0f blocs", 16.f, "16 blocs");
-                RowLabel("Taille");        ImGui::SliderFloat("##hpscale", &s.hpBarScale, 0.5f, 2.f, "%.2fx");
-                RowToggle("Afficher la valeur (15/20)", &s.hpShowValue);
-                RowToggle("Afficher le nom de l'entité", &s.hpShowName);
-                RowToggle("Masquer si vie pleine", &s.hpHideFull);
-            }
-            EndCard();
-        }
-
-        {
-            const bool ok = ThirdPersonNametag::IsConfigured();
-            BeginCard("##tpnametag", "Nametag en 3e personne",
-                      ok ? "Affiche ton propre pseudo au-dessus de ta tête en vue à la troisième personne (F5)."
-                         : "Signature introuvable sur cette version.",
-                      &s.thirdPersonNametag, ok, false);
-            EndCard();
-        }
-
-        {
-            const bool ok = Zoom::IsConfigured();
-            if (BeginCard("##zoom", "Zoom",
-                          ok ? "Maintiens la touche pour zoomer, comme avec une longue-vue."
-                             : "Section [zoom] de offsets.ini à compléter.",
-                          &s.zoomEnabled, ok)) {
-                // Position de l'indicateur en premier (systeme herite + separateur), comme CPS.
-                PosControls("zoom", s.zoomAnchor, s.zoomHudMargin, s.zoomHotbarY, &s.zoomHudScale, 0.6f, 3.0f, &s.zoomBgAlpha);
-                RowLabel("Touche");  KeyBindButton("zoomkey", &s.zoomKey);
-                static const char* modes[] = { "Maintenir", "Basculer" };
-                RowLabel("Mode");    Segmented("zoommode", &s.zoomMode, modes, 2);
-                RowLabel("Niveau");  ImGui::SliderFloat("##zoomfactor", &s.zoomFactor, 2.f, 10.f, "x%.1f");
-                RowToggle("Zoom fluide", &s.zoomSmooth);
-                RowToggle("Indicateur à l'écran", &s.zoomIndicator);
-                ImGui::TextDisabled("Le zoom est désactivé quand le chat ou ce menu est ouvert.");
-            }
-            EndCard();
-        }
-
-        if (BeginCard("##fps", "Compteur FPS", "Images par seconde, en temps réel.", &s.fpsEnabled)) {
-            // Position (systeme unifie : ancres + hotbar + ecart + hauteur)
-            PosControls("fps", s.fpsAnchor, s.fpsMargin, s.fpsHotbarY, &s.fpsScale, 0.6f, 3.0f, &s.fpsBgAlpha);
-
-            static const char* colorModes[] = { "Accent", "Selon perf.", "Blanc" };
-            RowLabel("Couleur");        Segmented("fpscolor", &s.fpsColorMode, colorModes, 3);
-            if (s.fpsColorMode == 1) {
-                RowLabel("FPS visés");  RecoSliderInt("##fpstarget", &s.fpsTarget, 30, 240, "%d", 60, "60");
-            }
-            static const char* rates[] = { "Rapide", "Normal", "Lent" };
-            int rate = s.fpsInterval <= 0.15f ? 0 : s.fpsInterval <= 0.4f ? 1 : 2;
-            RowLabel("Mise à jour");
-            if (Segmented("fpsrate", &rate, rates, 3)) s.fpsInterval = rate == 0 ? 0.1f : rate == 1 ? 0.25f : 1.f;
-
-            RowToggle("Afficher « FPS »", &s.fpsShowLabel);
-            RowToggle("Temps par image (ms)", &s.fpsShowMs);
-            RowToggle("Fond", &s.fpsBackground);
-        }
-        EndCard();
-
-        if (BeginCard("##cpscombo", "CPS, Combo & Reach", "Clics par seconde, série de coups et portée, dans un même panneau.", &s.cpsComboEnabled)) {
-            // Un seul panneau : position + taille partagees (systeme unifie).
-            PosControls("cps", s.cpsAnchor, s.cpsMargin, s.cpsHotbarY, &s.cpsScale, 0.6f, 2.5f, &s.cpsBgAlpha);
-
-            ImGui::Dummy({ 0.f, 6.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 6.f });
-            // CPS
-            RowToggle("Afficher le CPS", &s.cpsEnabled);
-            if (s.cpsEnabled) RowToggle("Inclure le clic droit", &s.cpsShowRight);
-            // Combo
-            RowToggle("Afficher le combo", &s.comboEnabled);
-            if (s.comboEnabled) RowToggle("Afficher le record", &s.comboShowMax);
-            // Reach (portee du dernier coup)
-            RowToggle("Afficher la portée (reach)", &s.reachEnabled);
-            RowToggle("Afficher la portée reçue", &s.reachTakenEnabled);
-            if (s.reachTakenEnabled) ImGui::TextDisabled("Portée des coups reçus (surtout fiable en monde local).");
-            // Delai d'inactivite commun (combo + reach) : visible si l'un d'eux est actif.
-            if (s.comboEnabled || s.reachEnabled || s.reachTakenEnabled) {
-                RowLabelHelp("Pause (ms)", "Délai d'inactivité au bout duquel le combo ET les "
-                             "valeurs de portée (reach / reach reçue) retombent à zéro. "
-                             "Ex. 1000 ms = tout s'efface si rien ne se passe pendant 1 seconde.");
-                ImGui::SliderInt("##comboreset", &s.comboResetMs, 250, 3000, "%d ms");
-            }
-        }
-        EndCard();
-
-        if (BeginCard("##screenshot", "Capture d'écran",
-                      "Enregistre une image du jeu dans %APPDATA%\\Nexus\\screenshots.",
-                      &s.screenshotEnabled)) {
-            RowLabel("Touche de capture"); KeyBindButton("##sskey", &s.screenshotKey);
-            ImGui::Dummy({ 0.f, 6.f });
-            if (ImGui::Button("Ouvrir le dossier"))
-                ShellExecuteW(nullptr, L"open", Screenshot::Folder().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        }
-        EndCard();
-
-        if (BeginCard("##compass", "Boussole",
-                      "Bande N/E/S/O en haut de l'écran, selon la direction regardée.", &s.compassEnabled)) {
-            PosControls("compass", s.compassAnchor, s.compassMargin, s.compassHotbarY, &s.compassScale, 0.6f, 2.5f, &s.compassBgAlpha);
-            RowLabel("Largeur");       ImGui::SliderFloat("##compw", &s.compassWidth, 180.f, 640.f, "%.0f px");
-            RowLabel("Champ visible"); ImGui::SliderFloat("##compfov", &s.compassFov, 60.f, 180.f, "%.0f\xC2\xB0");
-            RowToggle("Afficher le cap (°)", &s.compassShowDegrees);
-            RowToggle("Afficher NE / SE / SO / NO", &s.compassShowInter);
-        }
-        EndCard();
-
-        if (BeginCard("##minimap", "Mini-map",
-                      "Carte des environs avec les vraies couleurs des blocs (mobs, joueurs et grottes en solo uniquement).",
-                      &s.minimapEnabled, true, true, false, 2)) {
-            PosControls("minimap", s.minimapAnchor, s.minimapMargin, s.minimapHotbarY, &s.minimapScale, 0.6f, 2.0f, &s.minimapBgAlpha);
-            RowLabel("Taille");  ImGui::SliderFloat("##mmsize", &s.minimapSize, 110.f, 260.f, "%.0f px");
-            RowLabel("Rayon");   ImGui::SliderInt("##mmrad", &s.minimapRadius, 12, 48, "%d blocs");
-            static const char* shapes[] = { "Ronde", "Carrée" };
-            int shp = s.minimapCircle ? 0 : 1;
-            RowLabel("Forme"); if (Segmented("mmshape", &shp, shapes, 2)) s.minimapCircle = (shp == 0);
-            static const char* oris[] = { "Selon la vue", "Nord en haut" };
-            int ori = s.minimapRotate ? 0 : 1;
-            RowLabel("Orientation"); if (Segmented("mmori", &ori, oris, 2)) s.minimapRotate = (ori == 0);
-            RowToggle("Coordonnées (X: Y: Z:)", &s.minimapCoords);
-            RowToggle("Grottes (vue en coupe sous terre)", &s.minimapCaves);
-            SoloOnlyNote("Grottes, mobs et joueurs : solo uniquement, coupés automatiquement sur un serveur (le terrain reste).");
-
-            // Entités affichées : un seul menu déroulant (joueurs / monstres / animaux).
-            RowLabel("Entités");
-            {
-                char prev[48];
-                const int nb = (s.minimapPlayers ? 1 : 0) + (s.minimapMonsters ? 1 : 0) + (s.minimapAnimals ? 1 : 0);
-                if (nb == 3)      snprintf(prev, sizeof(prev), "Toutes");
-                else if (nb == 0) snprintf(prev, sizeof(prev), "Aucune");
-                else snprintf(prev, sizeof(prev), "%s%s%s",
-                              s.minimapPlayers ? "Joueurs " : "",
-                              s.minimapMonsters ? "Monstres " : "",
-                              s.minimapAnimals ? "Animaux" : "");
-                if (ImGui::BeginCombo("##mments", prev)) {
-                    ImGui::Checkbox("Joueurs",  &s.minimapPlayers);
-                    ImGui::Checkbox("Monstres", &s.minimapMonsters);
-                    ImGui::Checkbox("Animaux",  &s.minimapAnimals);
-                    ImGui::EndCombo();
-                }
-            }
-        }
-        EndCard();
-
-        ImGui::TextDisabled("Astuce : menu ouvert, fais glisser les éléments du HUD pour les déplacer.");
+    // ---- Modules : textes et reglages (panneau de droite) ------------------------
+    // Chaque module a une fiche dans kModules (plus bas) : description, interrupteur, et
+    // une fonction "Body" qui dessine ses reglages dans le panneau de droite.
+    const char* DescArmor() {
+        return Game::IsConfigured() ? "Usure de chaque pièce et de l'objet en main."
+                                    : "Offsets à compléter : visible seulement en mode démo.";
+    }
+    void BodyArmor(Settings& s) {
+        static const char* layouts[] = { "Vertical", "Horizontal" };
+        static const char* modes[] = { "Valeur", "%", "Les deux" };
+        static const char* idmodes[] = { "Nom", "Icône" };
+        PosControls("armor", s.armorAnchor, s.armorMargin, s.armorHotbarY, &s.scale, 0.5f, 2.5f, &s.armorBgAlpha);
+        RowLabel("Disposition");   Segmented("layout", &s.layout, layouts, 2);
+        RowLabel("Libellé");       Segmented("armidmode", &s.armorDisplayMode, idmodes, 2);
+        RowLabel("Affichage");     Segmented("mode", &s.valueMode, modes, 3);
+        RowLabel("Alerte sous");   ImGui::SliderInt("##low", &s.lowThreshold, 0, 50, "%d %%");
+        RowToggle("Objet en main", &s.showHeldItem);
     }
 
-    void PageMovement(Settings& s) {
-        const bool ok = AutoSprint::IsConfigured();
-        BeginCard("##sprint", "Auto-sprint",
-                  ok ? "Sprinte automatiquement quand tu avances. Les règles du jeu s'appliquent (faim, etc.)."
-                     : "Indisponible.",
-                  &s.autoSprint, ok, false);
-        EndCard();
+    const char* DescHealth() {
+        static char desc[320];
+        if (HealthBars::IsConfigured()) return "Barre de vie au-dessus des entités proches.";
+        snprintf(desc, sizeof(desc), "Manque dans offsets.ini [entities] : %s", HealthBars::MissingText());
+        return desc;
+    }
+    void BodyHealth(Settings& s) {
+        SoloOnlyNote("Solo uniquement : les barres sont coupées automatiquement dès que tu es sur un serveur.");
+        ImGui::TextDisabled("Afficher pour");
+        RowToggle("Animaux", &s.hpAnimals);
+        RowToggle("Monstres", &s.hpMonsters);
+        RowToggle("Autres (villageois...)", &s.hpOthers);
+        ImGui::Dummy({ 0.f, 2.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 2.f });
+        RowLabel("Distance max");  RecoSliderFloat("##hpdist", &s.hpMaxDistance, 4.f, 64.f, "%.0f blocs", 16.f, "16 blocs");
+        RowLabel("Taille");        ImGui::SliderFloat("##hpscale", &s.hpBarScale, 0.5f, 2.f, "%.2fx");
+        RowToggle("Valeur (15/20)", &s.hpShowValue);
+        RowToggle("Nom de l'entité", &s.hpShowName);
+        RowToggle("Masquer si vie pleine", &s.hpHideFull);
+    }
+
+    const char* DescNametag() {
+        return ThirdPersonNametag::IsConfigured()
+            ? "Ton propre pseudo au-dessus de ta tête en vue à la troisième personne (F5)."
+            : "Signature introuvable sur cette version.";
+    }
+
+    const char* DescZoom() {
+        return Zoom::IsConfigured() ? "Maintiens la touche pour zoomer, comme avec une longue-vue."
+                                    : "Section [zoom] de offsets.ini à compléter.";
+    }
+    void BodyZoom(Settings& s) {
+        RowLabel("Touche");  KeyBindButton("zoomkey", &s.zoomKey);
+        static const char* modes[] = { "Maintenir", "Basculer" };
+        RowLabel("Mode");    Segmented("zoommode", &s.zoomMode, modes, 2);
+        RowLabel("Niveau");  ImGui::SliderFloat("##zoomfactor", &s.zoomFactor, 2.f, 10.f, "x%.1f");
+        RowToggle("Zoom fluide", &s.zoomSmooth);
+        RowToggle("Indicateur à l'écran", &s.zoomIndicator);
+        ImGui::Dummy({ 0.f, 4.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 4.f });
+        PosControls("zoom", s.zoomAnchor, s.zoomHudMargin, s.zoomHotbarY, &s.zoomHudScale, 0.6f, 3.0f, &s.zoomBgAlpha);
+        ImGui::TextDisabled("Le zoom est désactivé quand le chat ou ce menu est ouvert.");
+    }
+
+    const char* DescFps() { return "Images par seconde, en temps réel."; }
+    void BodyFps(Settings& s) {
+        PosControls("fps", s.fpsAnchor, s.fpsMargin, s.fpsHotbarY, &s.fpsScale, 0.6f, 3.0f, &s.fpsBgAlpha);
+        static const char* colorModes[] = { "Accent", "Selon perf.", "Blanc" };
+        RowLabel("Couleur");        Segmented("fpscolor", &s.fpsColorMode, colorModes, 3);
+        if (s.fpsColorMode == 1) {
+            RowLabel("FPS visés");  RecoSliderInt("##fpstarget", &s.fpsTarget, 30, 240, "%d", 60, "60");
+        }
+        static const char* rates[] = { "Rapide", "Normal", "Lent" };
+        int rate = s.fpsInterval <= 0.15f ? 0 : s.fpsInterval <= 0.4f ? 1 : 2;
+        RowLabel("Mise à jour");
+        if (Segmented("fpsrate", &rate, rates, 3)) s.fpsInterval = rate == 0 ? 0.1f : rate == 1 ? 0.25f : 1.f;
+        RowToggle("Afficher « FPS »", &s.fpsShowLabel);
+        RowToggle("Temps par image (ms)", &s.fpsShowMs);
+        RowToggle("Fond", &s.fpsBackground);
+    }
+
+    const char* DescCps() { return "Clics par seconde, série de coups et portée, dans un même panneau."; }
+    void BodyCps(Settings& s) {
+        PosControls("cps", s.cpsAnchor, s.cpsMargin, s.cpsHotbarY, &s.cpsScale, 0.6f, 2.5f, &s.cpsBgAlpha);
+        RowToggle("Afficher le CPS", &s.cpsEnabled);
+        if (s.cpsEnabled) RowToggle("Inclure le clic droit", &s.cpsShowRight);
+        RowToggle("Afficher le combo", &s.comboEnabled);
+        if (s.comboEnabled) RowToggle("Afficher le record", &s.comboShowMax);
+        RowToggle("Portée (reach)", &s.reachEnabled);
+        RowToggle("Portée reçue", &s.reachTakenEnabled);
+        if (s.reachTakenEnabled) ImGui::TextDisabled("Portée des coups reçus (surtout fiable en monde local).");
+        if (s.comboEnabled || s.reachEnabled || s.reachTakenEnabled) {
+            RowLabelHelp("Pause (ms)", "Délai d'inactivité au bout duquel le combo ET les "
+                         "valeurs de portée (reach / reach reçue) retombent à zéro. "
+                         "Ex. 1000 ms = tout s'efface si rien ne se passe pendant 1 seconde.");
+            ImGui::SliderInt("##comboreset", &s.comboResetMs, 250, 3000, "%d ms");
+        }
+    }
+
+    const char* DescScreenshot() { return "Enregistre une image du jeu dans %APPDATA%\\Nexus\\screenshots."; }
+    void BodyScreenshot(Settings& s) {
+        RowLabel("Touche"); KeyBindButton("##sskey", &s.screenshotKey);
+        ImGui::Dummy({ 0.f, 4.f });
+        if (ImGui::Button("Ouvrir le dossier"))
+            ShellExecuteW(nullptr, L"open", Screenshot::Folder().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+
+    const char* DescCompass() { return "Bande N/E/S/O en haut de l'écran, selon la direction regardée."; }
+    void BodyCompass(Settings& s) {
+        PosControls("compass", s.compassAnchor, s.compassMargin, s.compassHotbarY, &s.compassScale, 0.6f, 2.5f, &s.compassBgAlpha);
+        RowLabel("Largeur");       ImGui::SliderFloat("##compw", &s.compassWidth, 180.f, 640.f, "%.0f px");
+        RowLabel("Champ visible"); ImGui::SliderFloat("##compfov", &s.compassFov, 60.f, 180.f, "%.0f\xC2\xB0");
+        RowToggle("Afficher le cap (°)", &s.compassShowDegrees);
+        RowToggle("Afficher NE / SE / SO / NO", &s.compassShowInter);
+    }
+
+    const char* DescMinimap() { return "Carte des environs avec les vraies couleurs des blocs."; }
+    void BodyMinimap(Settings& s) {
+        SoloOnlyNote("Grottes, mobs et joueurs : solo uniquement, coupés automatiquement sur un serveur (le terrain reste).");
+        PosControls("minimap", s.minimapAnchor, s.minimapMargin, s.minimapHotbarY, &s.minimapScale, 0.6f, 2.0f, &s.minimapBgAlpha);
+        RowLabel("Taille");  ImGui::SliderFloat("##mmsize", &s.minimapSize, 110.f, 260.f, "%.0f px");
+        RowLabel("Rayon");   ImGui::SliderInt("##mmrad", &s.minimapRadius, 12, 48, "%d blocs");
+        static const char* shapes[] = { "Ronde", "Carrée" };
+        int shp = s.minimapCircle ? 0 : 1;
+        RowLabel("Forme"); if (Segmented("mmshape", &shp, shapes, 2)) s.minimapCircle = (shp == 0);
+        static const char* oris[] = { "Selon vue", "Nord en haut" };
+        int ori = s.minimapRotate ? 0 : 1;
+        RowLabel("Orientation"); if (Segmented("mmori", &ori, oris, 2)) s.minimapRotate = (ori == 0);
+        RowToggle("Coordonnées (X: Y: Z:)", &s.minimapCoords);
+        RowToggle("Grottes (vue en coupe)", &s.minimapCaves);
+        ImGui::Dummy({ 0.f, 2.f });
+        ImGui::TextDisabled("Entités affichées");
+        RowToggle("Joueurs",  &s.minimapPlayers);
+        RowToggle("Monstres", &s.minimapMonsters);
+        RowToggle("Animaux",  &s.minimapAnimals);
+    }
+
+    const char* DescSprint() {
+        return AutoSprint::IsConfigured() ? "Sprinte automatiquement quand tu avances (faim, etc. respectées)."
+                                          : "Indisponible sur cette version.";
     }
 
     bool AccentButton(const char* label, const ImVec2& size) {
@@ -800,82 +724,75 @@ namespace {
         return pressed;
     }
 
-    void PageChat(Settings&) {
+    const char* DescQuick() { return "Un clic pour envoyer une commande ou un message."; }
+    void BodyQuick(Settings&) {
         const bool busy = ChatSender::Busy();
-
         static bool edit = false;
         auto& cmds = Config::Commands();
-        if (BeginCard("##quick", "Commandes rapides",
-                      edit ? "Modifie le nom et le texte de chaque bouton."
-                           : "Un clic pour envoyer. Les commandes demandent que les cheats soient activés dans le monde.")) {
-            ImGui::Dummy({ 0.f, 2.f });
-            if (!edit) {
-                const int cols = 3;
-                const float w = (ImGui::GetContentRegionAvail().x - 8.f * (cols - 1)) / cols;
-                ImGui::BeginDisabled(busy);
-                for (int i = 0; i < (int)cmds.size(); ++i) {
-                    if (i % cols) ImGui::SameLine();
-                    ImGui::PushID(i);
-                    if (ImGui::Button(cmds[i].label.c_str(), { w, 36.f })) ChatSender::Send(cmds[i].text.c_str());
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", cmds[i].text.c_str());
-                    ImGui::PopID();
-                }
-                ImGui::EndDisabled();
-                if (cmds.empty()) ImGui::TextDisabled("Aucune commande. Clique sur Modifier pour en ajouter.");
-            } else {
-                int toDelete = -1;
-                const float avail = ImGui::GetContentRegionAvail().x;
-                for (int i = 0; i < (int)cmds.size(); ++i) {
-                    ImGui::PushID(i);
-                    ImGui::SetNextItemWidth(avail * 0.30f);
-                    ImGui::InputTextWithHint("##label", "Nom", &cmds[i].label);
-                    ImGui::SameLine();
-                    ImGui::SetNextItemWidth(avail * 0.70f - 8.f - 36.f - 8.f);
-                    ImGui::InputTextWithHint("##text", "/commande ou message", &cmds[i].text);
-                    ImGui::SameLine();
-                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.14f, 0.22f, 1.f));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.18f, 0.28f, 1.f));
-                    if (ImGui::Button("X", { 36.f, 0.f })) toDelete = i;
-                    ImGui::PopStyleColor(2);
-                    ImGui::PopID();
-                }
-                if (toDelete >= 0) { cmds.erase(cmds.begin() + toDelete); Config::SaveCommands(); }
-                if (ImGui::Button("+ Ajouter une commande", { -FLT_MIN, 0.f })) cmds.push_back({ "Nouvelle", "/" });
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled(edit ? "Modifie le nom et le texte de chaque bouton."
+                                 : "Les commandes demandent que les cheats soient activés dans le monde.");
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy({ 0.f, 2.f });
+        if (!edit) {
+            const int cols = 2;
+            const float w = (ImGui::GetContentRegionAvail().x - 8.f * (cols - 1)) / cols;
+            ImGui::BeginDisabled(busy);
+            for (int i = 0; i < (int)cmds.size(); ++i) {
+                if (i % cols) ImGui::SameLine();
+                ImGui::PushID(i);
+                if (ImGui::Button(cmds[i].label.c_str(), { w, 36.f })) ChatSender::Send(cmds[i].text.c_str());
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", cmds[i].text.c_str());
+                ImGui::PopID();
             }
-
-            ImGui::Dummy({ 0.f, 2.f });
-            if (AccentButton(edit ? "Terminé" : "Modifier", { 120.f, 0.f })) {
-                if (edit) Config::SaveCommands();
-                edit = !edit;
+            ImGui::EndDisabled();
+            if (cmds.empty()) ImGui::TextDisabled("Aucune commande. Clique sur Modifier pour en ajouter.");
+        } else {
+            int toDelete = -1;
+            const float avail = ImGui::GetContentRegionAvail().x;
+            for (int i = 0; i < (int)cmds.size(); ++i) {
+                ImGui::PushID(i);
+                ImGui::SetNextItemWidth(avail * 0.34f);
+                ImGui::InputTextWithHint("##label", "Nom", &cmds[i].label);
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(avail * 0.66f - 8.f - 32.f - 8.f);
+                ImGui::InputTextWithHint("##text", "/commande", &cmds[i].text);
+                ImGui::SameLine();
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.14f, 0.22f, 1.f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.18f, 0.28f, 1.f));
+                if (ImGui::Button("X", { 32.f, 0.f })) toDelete = i;
+                ImGui::PopStyleColor(2);
+                ImGui::PopID();
             }
+            if (toDelete >= 0) { cmds.erase(cmds.begin() + toDelete); Config::SaveCommands(); }
+            if (ImGui::Button("+ Ajouter une commande", { -FLT_MIN, 0.f })) cmds.push_back({ "Nouvelle", "/" });
         }
-        EndCard();
-
-        if (BeginCard("##overlay", "Pré-commandes dans le chat",
-                      "Quand tu ouvres le chat de Minecraft (T ou /), ces commandes s'affichent à côté et se filtrent pendant que tu tapes.",
-                      &Config::GetSettings().chatOverlay)) {
-            Settings& st = Config::GetSettings();
-            // Boutons dans l'ordre visuel : "Gauche" a gauche, "Droite" a droite
-            // (le reglage enregistre reste 0 = droite, 1 = gauche)
-            static const char* sides[] = { "Gauche", "Droite" };
-            int sideUi = st.chatOverlaySide == 1 ? 0 : 1;
-            RowLabel("Côté");
-            if (Segmented("side", &sideUi, sides, 2)) st.chatOverlaySide = sideUi == 0 ? 1 : 0;
-            RowLabel("Hauteur");  ImGui::SliderFloat("##ovb", &st.chatOverlayBottom, 40.f, 400.f, "%.0f px");
-            ImGui::PushTextWrapPos(0.f);
-            ImGui::TextDisabled("Un texte qui finit par un espace (ex : « /tp ») est inséré pour que tu le complètes ; "
-                                "sinon il est envoyé directement.");
-            ImGui::PopTextWrapPos();
-            const bool chatOpen = ChatOverlay::IsChatOpen();
-            ImGui::TextDisabled("Chat du jeu détecté :");
-            ImGui::SameLine();
-            ImGui::TextColored(chatOpen ? Accent() : kTextDim, chatOpen ? "ouvert" : "fermé");
+        ImGui::Dummy({ 0.f, 2.f });
+        if (AccentButton(edit ? "Terminé" : "Modifier", { 120.f, 0.f })) {
+            if (edit) Config::SaveCommands();
+            edit = !edit;
         }
-        EndCard();
-
+        ImGui::Dummy({ 0.f, 4.f });
         ImGui::TextDisabled("Si ta touche de chat n'est pas T, change open_key dans client.ini.");
     }
 
+    const char* DescOverlay() { return "Tes commandes s'affichent à côté du chat du jeu et se filtrent pendant que tu tapes."; }
+    void BodyOverlay(Settings& st) {
+        // "Gauche" a gauche, "Droite" a droite (le reglage enregistre reste 0 = droite, 1 = gauche)
+        static const char* sides[] = { "Gauche", "Droite" };
+        int sideUi = st.chatOverlaySide == 1 ? 0 : 1;
+        RowLabel("Côté");
+        if (Segmented("side", &sideUi, sides, 2)) st.chatOverlaySide = sideUi == 0 ? 1 : 0;
+        RowLabel("Hauteur");  ImGui::SliderFloat("##ovb", &st.chatOverlayBottom, 40.f, 400.f, "%.0f px");
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Un texte qui finit par un espace (ex : « /tp ») est inséré pour que tu le complètes ; "
+                            "sinon il est envoyé directement.");
+        ImGui::PopTextWrapPos();
+        const bool chatOpen = ChatOverlay::IsChatOpen();
+        ImGui::TextDisabled("Chat du jeu détecté :");
+        ImGui::SameLine();
+        ImGui::TextColored(chatOpen ? Accent() : kTextDim, chatOpen ? "ouvert" : "fermé");
+    }
     void PageDiscord(Settings& s) {
         const std::string status = DiscordRPC::Status();
         const bool connected = status.rfind("Connecté", 0) == 0;
@@ -1282,21 +1199,106 @@ namespace {
         ImGui::TextDisabled("Journal détaillé : Nexus.log, à côté de la DLL.");
     }
 
-    struct Tab { const char* name; const char* subtitle; void (*draw)(Settings&); bool devOnly; };
-    const Tab kTabs[] = {
-        { "Visuel",     "Éléments affichés à l'écran",        PageVisual,     false },
-        { "Mouvement",  "Aides au déplacement",               PageMovement,   false },
-        { "Chat",       "Messages et commandes rapides",      PageChat,       false },
-        { "Discord",    "Statut Rich Presence",               PageDiscord,    false },
-        { "Paramètres", "Apparence et session",               PageSettings,   false },
-        { "Diagnostic", "État des signatures et des offsets", PageDiagnostic, true  },
-        { "Journal",    "Messages du client en direct",       PageLogs,       false },
+
+    // ---- Icones (traits simples, grille 24x24 comme les icones vectorielles) -----------
+    enum Icon {
+        IcGauge, IcCursor, IcShield, IcCompass, IcMap, IcHeart, IcTag, IcZoom, IcRun, IcCamera,
+        IcBolt, IcBubble, IcClock, IcPin, IcKeyboard, IcSpeed,
+        IcGrid, IcHud, IcGlobe, IcUser, IcHeadset, IcSliders, IcList, IcPulse,
+        IcPopOut, IcDock, IcSearch
     };
 
-    // Build de developpement : la version contient "-dev". Les onglets "devOnly" n'apparaissent
+    void DrawIcon(ImDrawList* dl, ImVec2 c, float size, int icon, ImU32 col) {
+        const float k = size / 24.f, th = std::max(1.3f, 1.7f * k);
+        auto P = [&](float x, float y) { return ImVec2(c.x + (x - 12.f) * k, c.y + (y - 12.f) * k); };
+        auto L = [&](float x0, float y0, float x1, float y1) { dl->AddLine(P(x0, y0), P(x1, y1), col, th); };
+        auto Poly = [&](std::initializer_list<float> xy, bool closed) {
+            ImVec2 pts[16]; int n = 0;
+            for (auto it = xy.begin(); it != xy.end() && n < 16; it += 2) pts[n++] = P(*it, *(it + 1));
+            dl->AddPolyline(pts, n, col, closed ? ImDrawFlags_Closed : ImDrawFlags_None, th);
+        };
+        auto Circ = [&](float x, float y, float r) { dl->AddCircle(P(x, y), r * k, col, 0, th); };
+        auto Dot  = [&](float x, float y, float r) { dl->AddCircleFilled(P(x, y), r * k, col); };
+        auto Rect = [&](float x0, float y0, float x1, float y1) { dl->AddRect(P(x0, y0), P(x1, y1), col, 2.f * k, 0, th); };
+        auto Arc  = [&](float x, float y, float r, float a0, float a1) {
+            dl->PathArcTo(P(x, y), r * k, a0, a1, 16); dl->PathStroke(col, ImDrawFlags_None, th); };
+        const float PI = 3.14159265f;
+        switch (icon) {
+            case IcGauge:   Arc(12, 15, 8, PI, 2 * PI); L(12, 15, 16, 10); break;
+            case IcSpeed:   Arc(12, 15, 8, PI, 2 * PI); L(12, 15, 17, 13); L(4, 19, 20, 19); break;
+            case IcCursor:  Poly({ 6, 3, 19, 10, 13, 12, 11, 18 }, true); break;
+            case IcShield:  Poly({ 12, 3, 19, 6, 19, 11, 12, 21, 5, 11, 5, 6 }, true); break;
+            case IcCompass: Circ(12, 12, 9); Poly({ 15, 9, 13, 14, 9, 15, 11, 10 }, true); break;
+            case IcMap:     Poly({ 3, 6, 9, 3, 15, 6, 21, 3, 21, 18, 15, 21, 9, 18, 3, 21 }, true); L(9, 3, 9, 18); L(15, 6, 15, 21); break;
+            case IcHeart:   Poly({ 12, 20, 4, 12, 4, 8, 8, 4.5f, 12, 8, 16, 4.5f, 20, 8, 20, 12 }, true); break;
+            case IcTag:     Poly({ 3, 12, 3, 4, 11, 4, 21, 14, 13, 22 }, true); Dot(7.5f, 7.5f, 1.4f); break;
+            case IcZoom:    Circ(11, 11, 7); L(16, 16, 20, 20); L(11, 8, 11, 14); L(8, 11, 14, 11); break;
+            case IcSearch:  Circ(11, 11, 6.5f); L(16, 16, 20, 20); break;
+            case IcRun:     Circ(14, 4.5f, 1.8f); Poly({ 6, 21, 10, 15, 13, 17, 13, 21 }, false); Poly({ 7, 11, 11, 8, 14, 11, 17, 12 }, false); L(11, 8, 10, 15); break;
+            case IcCamera:  Poly({ 4, 8, 8, 8, 10, 5, 14, 5, 16, 8, 20, 8, 20, 19, 4, 19 }, true); Circ(12, 13, 3); break;
+            case IcBolt:    Poly({ 13, 3, 5, 14, 11, 14, 10, 21, 18, 10, 12, 10 }, true); break;
+            case IcBubble:  Poly({ 4, 5, 20, 5, 20, 16, 9, 16, 4, 20 }, true); break;
+            case IcClock:   Circ(12, 12, 9); Poly({ 12, 7, 12, 12, 15, 14 }, false); break;
+            case IcPin:     Poly({ 12, 21, 6, 13, 6, 9, 9, 4, 15, 4, 18, 9, 18, 13 }, true); Circ(12, 10, 2.5f); break;
+            case IcKeyboard: Rect(3, 6, 21, 18); L(6, 10, 8, 10); L(11, 10, 13, 10); L(16, 10, 18, 10); L(8, 14, 16, 14); break;
+            case IcGrid:    Rect(4, 4, 11, 11); Rect(13, 4, 20, 11); Rect(4, 13, 11, 20); Rect(13, 13, 20, 20); break;
+            case IcHud:     Rect(3, 5, 21, 19); L(7, 9, 11, 9); L(7, 13, 14, 13); break;
+            case IcGlobe:   Circ(12, 12, 9); L(3, 12, 21, 12); Poly({ 12, 3, 15, 7, 16, 12, 15, 17, 12, 21 }, false); Poly({ 12, 3, 9, 7, 8, 12, 9, 17, 12, 21 }, false); break;
+            case IcUser:    Circ(12, 8, 4); Poly({ 4, 21, 6, 17, 9, 15, 15, 15, 18, 17, 20, 21 }, false); break;
+            case IcHeadset: Poly({ 4, 14, 4, 12, 6, 7, 12, 4, 18, 7, 20, 12, 20, 14 }, false); Rect(4, 14, 7, 19); Rect(17, 14, 20, 19); break;
+            case IcSliders: L(4, 6, 20, 6); L(4, 12, 20, 12); L(4, 18, 20, 18); Dot(15, 6, 2.4f); Dot(9, 12, 2.4f); Dot(16, 18, 2.4f); break;
+            case IcList:    Rect(6, 3, 18, 21); L(9, 8, 15, 8); L(9, 12, 15, 12); L(9, 16, 13, 16); break;
+            case IcPulse:   Poly({ 3, 12, 7, 12, 10, 5, 14, 19, 17, 12, 21, 12 }, false); break;
+            case IcPopOut:  Poly({ 11, 5, 5, 5, 5, 19, 19, 19, 19, 13 }, false); L(12, 12, 20, 4); Poly({ 14, 4, 20, 4, 20, 10 }, false); break;
+            case IcDock:    Rect(4, 4, 20, 20); L(20, 4, 11, 13); Poly({ 11, 7, 11, 13, 17, 13 }, false); break;
+        }
+    }
+
+    // ---- Registre des modules -------------------------------------------------------
+    // cat : 0 = HUD, 1 = Monde, 2 = Joueur, 3 = Chat.  toggle nullptr = pas d'interrupteur.
+    // available nullptr = toujours disponible.  perf : 1 = MOYEN, 2 = LOURD.  solo : badge SOLO
+    // (fonction coupee sur serveur, voir Network::SoloFeaturesAllowed).  body nullptr = aucun reglage.
+    struct ModuleEntry {
+        const char* id; int cat; const char* name; const char* (*desc)();
+        bool* (*toggle)(Settings&); bool (*available)(); int perf; bool solo; int icon;
+        void (*body)(Settings&);
+    };
+    const ModuleEntry kModules[] = {
+        { "fps",      0, "Compteur FPS",            DescFps,        [](Settings& s) { return &s.fpsEnabled; },        nullptr,                       0, false, IcGauge,  BodyFps },
+        { "cps",      0, "CPS, Combo & Reach",      DescCps,        [](Settings& s) { return &s.cpsComboEnabled; },   nullptr,                       0, false, IcCursor, BodyCps },
+        { "armor",    0, "Durabilité de l'armure",  DescArmor,      [](Settings& s) { return &s.armorEnabled; },      nullptr,                       1, false, IcShield, BodyArmor },
+        { "compass",  0, "Boussole",                DescCompass,    [](Settings& s) { return &s.compassEnabled; },    nullptr,                       0, false, IcCompass, BodyCompass },
+        { "minimap",  0, "Mini-map",                DescMinimap,    [](Settings& s) { return &s.minimapEnabled; },    nullptr,                       2, true,  IcMap,    BodyMinimap },
+        { "health",   1, "Barres de vie",           DescHealth,     [](Settings& s) { return &s.healthEnabled; },     HealthBars::IsConfigured,      2, true,  IcHeart,  BodyHealth },
+        { "zoom",     1, "Zoom",                    DescZoom,       [](Settings& s) { return &s.zoomEnabled; },       Zoom::IsConfigured,            0, false, IcZoom,   BodyZoom },
+        { "tpnametag",1, "Nametag en 3e personne",  DescNametag,    [](Settings& s) { return &s.thirdPersonNametag; }, ThirdPersonNametag::IsConfigured, 0, false, IcTag, nullptr },
+        { "sprint",   2, "Auto-sprint",             DescSprint,     [](Settings& s) { return &s.autoSprint; },        AutoSprint::IsConfigured,      0, false, IcRun,    nullptr },
+        { "shot",     2, "Capture d'écran",         DescScreenshot, [](Settings& s) { return &s.screenshotEnabled; }, nullptr,                       0, false, IcCamera, BodyScreenshot },
+        { "quick",    3, "Commandes rapides",       DescQuick,      nullptr,                                          nullptr,                       0, false, IcBolt,   BodyQuick },
+        { "overlay",  3, "Pré-commandes dans le chat", DescOverlay, [](Settings& s) { return &s.chatOverlay; },       nullptr,                       0, false, IcBubble, BodyOverlay },
+    };
+    constexpr int kModuleCount = IM_ARRAYSIZE(kModules);
+
+    // Categories de la barre laterale. module >= 0 : liste de modules (-1 = Tous) ; sinon page.
+    struct Category { const char* name; const char* subtitle; int icon; int module; void (*page)(Settings&); bool devOnly; };
+    const Category kCats[] = {
+        { "Tous",       "Tous les modules",                   IcGrid,    -1, nullptr,        false },
+        { "HUD",        "Éléments affichés à l'écran",        IcHud,      0, nullptr,        false },
+        { "Monde",      "Ce que tu vois dans le jeu",         IcGlobe,    1, nullptr,        false },
+        { "Joueur",     "Aides et outils",                    IcUser,     2, nullptr,        false },
+        { "Chat",       "Messages et commandes rapides",      IcBubble,   3, nullptr,        false },
+        { "Discord",    "Statut Rich Presence",               IcHeadset, -2, PageDiscord,    false },
+        { "Paramètres", "Apparence et session",               IcSliders, -2, PageSettings,   false },
+        { "Journal",    "Messages du client en direct",       IcList,    -2, PageLogs,       false },
+        { "Diagnostic", "État des signatures et des offsets", IcPulse,   -2, PageDiagnostic, true  },
+    };
+    constexpr int kFirstClientCat = 5;
+
+    // Build de developpement : la version contient "-dev". Les categories "devOnly" n'apparaissent
     // que dans ces builds, pas dans les versions publiees.
     bool IsDevBuild() { return std::strstr(Credits::kVersion, "-dev") != nullptr; }
-    bool TabVisible(int i) { return !kTabs[i].devOnly || IsDevBuild(); }
+    bool CatVisible(int i) { return !kCats[i].devOnly || IsDevBuild(); }
+    bool InCat(const ModuleEntry& m, int cat) { return kCats[cat].module == -1 || kCats[cat].module == m.cat; }
 }
 
 // ---- Panneau de pre-commandes a cote du chat du jeu ------------------------------------
@@ -1447,7 +1449,10 @@ void Ui::Render() {
         static bool insPrev = false, endPrev = false;
         const bool insNow = (GetAsyncKeyState(VK_INSERT) & 0x8000) != 0;
         const bool endNow = (GetAsyncKeyState(VK_END) & 0x8000) != 0;
-        if (insNow && !insPrev) Ui::ToggleMenu();
+        if (insNow && !insPrev) {
+            if (DetachedMenu::IsDetached()) DetachedMenu::ToggleVisible();   // menu dans sa fenetre
+            else Ui::ToggleMenu();
+        }
         if (endNow && !endPrev) Client::RequestUnload();
         insPrev = insNow;
         endPrev = endNow;
@@ -1502,121 +1507,560 @@ void Ui::Render() {
     g_wasOpen = open;
 }
 
-void Menu::Render() {
-    Settings& s = Config::GetSettings();
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
+// ---- Menu : barre laterale + barre du haut + liste des modules + panneau de reglages -----
+namespace {
+    int  g_cat = 1;                 // categorie affichee (HUD au depart)
+    int  g_sel = 0;                 // module selectionne (index dans kModules)
+    char g_search[96] = "";
+    bool g_focusSearch = false;
+    bool g_recenter = false;        // replacer le menu au centre a la prochaine ouverture
 
-    ImGui::SetNextWindowSize({ 940.f, 640.f }, ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(display * 0.5f, ImGuiCond_FirstUseEver, { 0.5f, 0.5f });
-    // Pendant qu'on deplace un element du HUD, le menu s'efface presque entierement
-    // pour voir ou on le pose.
-    const bool draggingHud = Hud::IsDragging();
-    ImGui::SetNextWindowBgAlpha(draggingHud ? 0.05f : 1.f);
-    if (draggingHud) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.15f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 0.f, 0.f });
-    const bool visible = ImGui::Begin("##NexusMenu", nullptr,
-        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
-        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings);
-    ImGui::PopStyleVar();
-    if (!visible) { ImGui::End(); return; }
+    constexpr float kSidebarW = 210.f, kTopH = 64.f, kDetailW = 420.f;
+    const ImVec4 kPanel(0.082f, 0.071f, 0.120f, 1.00f);   // fond du panneau de reglages
 
-    // ---- Barre laterale ---------------------------------------------------------
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, kSidebar);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 12.f, 18.f });
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 12.f);
-    ImGui::BeginChild("##sidebar", { 190.f, 0.f }, ImGuiChildFlags_AlwaysUseWindowPadding,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    {
-        const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
-        ImGui::GetWindowDrawList()->AddRectFilledMultiColor(
-            wp, { wp.x + ws.x, wp.y + 140.f },
-            U32(Accent(0.14f)), U32(Accent(0.06f)), U32(Accent(0.f)), U32(Accent(0.f)));
+    ImFont* TitleFontCur() {
+        // Chaque contexte ImGui (jeu / fenetre detachee) a son propre atlas : la police de
+        // titre est la 2e chargee (Segoe UI Semibold), si elle existe.
+        ImFontAtlas* a = ImGui::GetIO().Fonts;
+        return a && a->Fonts.Size > 1 ? a->Fonts[1] : nullptr;
+    }
 
-        // Logo : hexagone a l'accent, avec un N
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        const ImVec2 c = p + ImVec2(14.f, 15.f);
-        const float r = 13.f;
-        DrawNexusMark(dl, c, r);
+    std::string Lower(const char* s) {
+        std::string r(s ? s : "");
+        for (auto& ch : r) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return r;
+    }
+    bool MatchesSearch(const ModuleEntry& m) {
+        if (!g_search[0]) return true;
+        const std::string q = Lower(g_search);
+        return Lower(m.name).find(q) != std::string::npos || Lower(m.desc()).find(q) != std::string::npos ||
+               Lower(kCats[m.cat + 1].name).find(q) != std::string::npos;
+    }
+    bool IsOn(const ModuleEntry& m, Settings& s) {
+        if (!m.toggle) return false;
+        const bool avail = !m.available || m.available();
+        return avail && *m.toggle(s);
+    }
 
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 36.f);
-        ImGui::BeginGroup();
-        if (Ui::TitleFont) ImGui::PushFont(Ui::TitleFont);
-        ImGui::TextUnformatted("Nexus");
-        if (Ui::TitleFont) ImGui::PopFont();
-        ImGui::EndGroup();
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 6.f);
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 36.f);
-        ImGui::TextDisabled("v%s", Credits::kVersion);
-        ImGui::Dummy({ 0.f, 10.f });
-
-        for (int i = 0; i < IM_ARRAYSIZE(kTabs); ++i) {
-            if (!TabVisible(i)) continue;
-            if (SidebarButton(kTabs[i].name, g_tab == i, kTabs[i].devOnly ? "DEV" : nullptr)) g_tab = i;
+    // Texte coupe avec "..." pour tenir dans maxW.
+    std::string Ellipsize(const char* text, float maxW) {
+        if (ImGui::CalcTextSize(text).x <= maxW) return text;
+        std::string s(text);
+        const char* dots = "\xE2\x80\xA6";
+        while (!s.empty()) {
+            // retire un caractere UTF-8 entier
+            size_t n = s.size() - 1;
+            while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
+            s.resize(n);
+            if (ImGui::CalcTextSize((s + dots).c_str()).x <= maxW) break;
         }
-        if (!TabVisible(g_tab)) g_tab = 0;   // au cas ou l'onglet actif vient d'etre masque
+        return s + dots;
+    }
+
+    void Badge(ImDrawList* dl, ImVec2& at, const char* txt, ImU32 bg, ImU32 fg) {
+        const float fs = ImGui::GetFontSize() * 0.62f;
+        const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0.f, txt);
+        const ImVec2 p1(at.x + ts.x + 10.f, at.y + ts.y + 4.f);
+        dl->AddRectFilled(at, p1, bg, 4.f);
+        dl->AddText(ImGui::GetFont(), fs, { at.x + 5.f, at.y + 2.f }, fg, txt);
+        at.x = p1.x + 6.f;
+    }
+    void ModuleBadges(ImDrawList* dl, ImVec2 at, const ModuleEntry& m) {
+        if (m.perf >= 2)      Badge(dl, at, "LOURD", IM_COL32(220, 70, 70, 55),  IM_COL32(255, 150, 150, 255));
+        else if (m.perf == 1) Badge(dl, at, "MOYEN", IM_COL32(230, 170, 60, 50), IM_COL32(255, 212, 130, 255));
+        if (m.solo) {
+            const bool ok = Network::SoloFeaturesAllowed();
+            Badge(dl, at, ok ? "SOLO" : "BLOQUÉ",
+                  ok ? IM_COL32(255, 255, 255, 22) : IM_COL32(242, 102, 90, 50),
+                  ok ? IM_COL32(205, 200, 222, 255) : IM_COL32(255, 150, 140, 255));
+        }
+    }
+
+    // Petit bouton carre avec icone (barre du haut).
+    bool IconButton(const char* id, int icon, const char* tip, float sz = 38.f) {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const bool pressed = ImGui::InvisibleButton(id, { sz, sz });
+        const bool hov = ImGui::IsItemHovered();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(p, p + ImVec2(sz, sz), U32(hov ? kFrameHov : kCard), 10.f);
+        DrawIcon(dl, p + ImVec2(sz * 0.5f, sz * 0.5f), 16.f, icon, U32(hov ? kText : Mix(kTextDim, kText, 0.4f)));
+        if (hov && tip) ImGui::SetTooltip("%s", tip);
+        return pressed;
+    }
+
+    void DrawSidebar(Settings& s) {
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, kSidebar);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 12.f, 18.f });
+        ImGui::BeginChild("##sidebar", { kSidebarW, 0.f }, ImGuiChildFlags_AlwaysUseWindowPadding,
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        {
+            const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+            dl->AddRectFilledMultiColor(wp, { wp.x + ws.x, wp.y + 140.f },
+                U32(Accent(0.12f)), U32(Accent(0.05f)), U32(Accent(0.f)), U32(Accent(0.f)));
+        }
+
+        // Logo + nom + version
+        {
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            DrawNexusMark(dl, p + ImVec2(16.f, 16.f), 14.f);
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 40.f);
+            ImGui::BeginGroup();
+            if (ImFont* tf = TitleFontCur()) ImGui::PushFont(tf);
+            ImGui::TextUnformatted("Nexus");
+            if (TitleFontCur()) ImGui::PopFont();
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 6.f);
+            ImGui::TextDisabled("v%s", Credits::kVersion);
+            ImGui::EndGroup();
+            ImGui::Dummy({ 0.f, 8.f });
+        }
+
+        auto groupLabel = [&](const char* t) {
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 10.f);
+            ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
+            ImGui::TextUnformatted(t);
+            ImGui::PopStyleColor();
+        };
+        auto entry = [&](int i) {
+            const Category& c = kCats[i];
+            const ImVec2 size(ImGui::GetContentRegionAvail().x, 36.f);
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            ImGui::PushID(i);
+            const bool pressed = ImGui::InvisibleButton("##cat", size);
+            ImGui::PopID();
+            const bool hov = ImGui::IsItemHovered();
+            const bool sel = !g_search[0] && g_cat == i;
+            if (sel)      dl->AddRectFilled(p, p + size, U32(Accent(0.18f)), 9.f);
+            else if (hov) dl->AddRectFilled(p, p + size, IM_COL32(255, 255, 255, 10), 9.f);
+            if (sel)      dl->AddRectFilled({ p.x, p.y + 9.f }, { p.x + 3.f, p.y + size.y - 9.f }, U32(Accent()), 2.f);
+            const ImU32 tc = U32(sel ? kText : (hov ? Mix(kTextDim, kText, 0.6f) : Mix(kTextDim, kText, 0.3f)));
+            DrawIcon(dl, p + ImVec2(22.f, size.y * 0.5f), 17.f, c.icon, tc);
+            const float ty = p.y + (size.y - ImGui::GetTextLineHeight()) * 0.5f;
+            dl->AddText({ p.x + 40.f, ty }, tc, c.name);
+            // Compteur "actifs / total" pour les categories de modules, badge DEV sinon.
+            if (c.module >= -1) {
+                int on = 0, total = 0;
+                for (const auto& m : kModules) if (InCat(m, i) && m.toggle) { ++total; on += IsOn(m, s) ? 1 : 0; }
+                char buf[16]; snprintf(buf, sizeof(buf), "%d/%d", on, total);
+                const float fs = ImGui::GetFontSize() * 0.72f;
+                const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0.f, buf);
+                dl->AddText(ImGui::GetFont(), fs, { p.x + size.x - ts.x - 10.f, p.y + (size.y - ts.y) * 0.5f },
+                            U32(sel ? kText : kTextDim), buf);
+            } else if (c.devOnly) {
+                const ImVec4 devc(0.55f, 0.75f, 1.0f, 1.f);
+                const float fs = ImGui::GetFontSize() * 0.6f;
+                const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0.f, "DEV");
+                const ImVec2 b1(p.x + size.x - 10.f, p.y + size.y * 0.5f + ts.y * 0.5f + 2.f);
+                const ImVec2 b0(b1.x - ts.x - 10.f, b1.y - ts.y - 4.f);
+                dl->AddRect(b0, b1, U32(ImVec4(devc.x, devc.y, devc.z, 0.55f)), 8.f, 0, 1.f);
+                dl->AddText(ImGui::GetFont(), fs, { b0.x + 5.f, b0.y + 2.f }, U32(devc), "DEV");
+            }
+            if (pressed) {
+                g_cat = i; g_search[0] = '\0';
+                if (c.module >= -1)   // selectionne le 1er module de la categorie si besoin
+                    if (!InCat(kModules[g_sel], i))
+                        for (int k = 0; k < kModuleCount; ++k) if (InCat(kModules[k], i)) { g_sel = k; break; }
+            }
+        };
+
+        groupLabel("Modules");
+        for (int i = 0; i < kFirstClientCat; ++i) entry(i);
+        ImGui::Dummy({ 0.f, 6.f });
+        groupLabel("Client");
+        for (int i = kFirstClientCat; i < IM_ARRAYSIZE(kCats); ++i) if (CatVisible(i)) entry(i);
+        if (!CatVisible(g_cat)) g_cat = 1;
 
         // Raccourcis en bas
-        // Raccourcis en bas, alignes avec le texte des onglets
         {
-            const float indent = 16.f;
             const float lh = ImGui::GetTextLineHeightWithSpacing();
-            ImGui::SetCursorPosY(ImGui::GetWindowHeight() - 18.f - lh * 3.f - 6.f);
+            ImGui::SetCursorPosY(ImGui::GetWindowHeight() - 18.f - lh * 3.f);
             auto keyLine = [&](const char* key, const char* what) {
-                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent);
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 14.f);
                 const ImVec2 p = ImGui::GetCursorScreenPos();
                 const ImVec2 ks = ImGui::CalcTextSize(key);
-                ImGui::GetWindowDrawList()->AddRectFilled(p - ImVec2(4.f, 1.f), p + ks + ImVec2(4.f, 1.f), U32(kFrame), 4.f);
+                dl->AddRectFilled(p - ImVec2(4.f, 1.f), p + ks + ImVec2(4.f, 1.f), U32(kFrame), 4.f);
                 ImGui::TextUnformatted(key);
-                ImGui::SameLine(indent + 12.f + 56.f);
+                ImGui::SameLine(14.f + 12.f + 60.f);
                 ImGui::TextDisabled("%s", what);
             };
             keyLine("INSER", "menu");
+            keyLine("Ctrl F", "rechercher");
             keyLine("FIN", "décharger");
-            ImGui::Dummy({ 0.f, 6.f });
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + indent);
-            ImGui::TextColored(Accent(0.75f), "par Claude");
         }
+        ImGui::EndChild();
     }
-    ImGui::EndChild();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor();
 
+    // Barre du haut : recherche, statut solo/serveur, detacher/rattacher, fermer.
+    // Renvoie true si l'utilisateur demande de detacher (fenetre du jeu uniquement).
+    bool DrawTopBar(bool detached) {
+        bool wantDetach = false;
+        ImGui::SetCursorPos({ ImGui::GetCursorPosX() + 20.f, ImGui::GetCursorPosY() + 13.f });
+        const float x0 = ImGui::GetCursorPosX();
+        const float right = ImGui::GetWindowContentRegionMax().x - 16.f;
+
+        const bool allowed = Network::SoloFeaturesAllowed();
+        const char* status = allowed ? "Monde solo · tout actif" : "Serveur · fonctions solo bloquées";
+        const float pillW = ImGui::CalcTextSize(status).x + 36.f;
+        const float btn = 38.f, gap = 10.f;
+        const float searchW = right - x0 - pillW - btn * 2.f - gap * 3.f;
+
+        // Recherche (Ctrl+F) avec loupe dessinee dans le champ
+        if (FocusGrab::IsCtrlDown() && ImGui::IsKeyPressed(ImGuiKey_F, false)) g_focusSearch = true;
+        if (g_focusSearch) { ImGui::SetKeyboardFocusHere(); g_focusSearch = false; }
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 36.f, 9.f });
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 10.f);
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, kCard);
+        ImGui::SetNextItemWidth(searchW);
+        const ImVec2 sp = ImGui::GetCursorScreenPos();
+        ImGui::InputTextWithHint("##search", "Rechercher un module…", g_search, sizeof(g_search));
+        const float fh = ImGui::GetItemRectSize().y;
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+        DrawIcon(ImGui::GetWindowDrawList(), sp + ImVec2(19.f, fh * 0.5f), 16.f, IcSearch, U32(kTextDim));
+
+        // Pastille d'etat (regles serveur) : toujours visible
+        ImGui::SameLine(0.f, gap);
+        {
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            const float h = fh;
+            ImGui::InvisibleButton("##status", { pillW, h });
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImVec4 c = allowed ? ImVec4(0.44f, 0.83f, 0.54f, 1.f) : ImVec4(0.95f, 0.40f, 0.35f, 1.f);
+            dl->AddRectFilled(p, p + ImVec2(pillW, h), U32(ImVec4(c.x, c.y, c.z, 0.12f)), h * 0.5f);
+            dl->AddCircleFilled(p + ImVec2(16.f, h * 0.5f), 4.f, U32(c));
+            dl->AddText(p + ImVec2(26.f, (h - ImGui::GetTextLineHeight()) * 0.5f), U32(Mix(c, kText, 0.45f)), status);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip(allowed ? "Barres de vie, grottes et mobs de la mini-map : actifs (monde solo)."
+                                          : "Bloqué : %s.\nBarres de vie, grottes et mobs de la mini-map sont coupés.",
+                                  Network::SoloFeaturesReason());
+        }
+
+        // Detacher (jeu) / Rattacher (fenetre detachee)
+        ImGui::SameLine(0.f, gap);
+        if (!detached) {
+            if (IconButton("##detach", IcPopOut, "Détacher le menu dans sa propre fenêtre\n(ou fais-le glisser hors du jeu)", btn))
+                wantDetach = true;
+        } else {
+            if (IconButton("##attach", IcDock, "Remettre le menu dans le jeu", btn)) DetachedMenu::Attach();
+        }
+
+        // Fermer
+        ImGui::SameLine(0.f, gap);
+        {
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            if (ImGui::InvisibleButton("##close", { btn, btn })) {
+                if (detached) DetachedMenu::Hide(); else Ui::ToggleMenu();
+            }
+            const bool hov = ImGui::IsItemHovered();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddRectFilled(p, p + ImVec2(btn, btn), U32(hov ? kFrameHov : kCard), 10.f);
+            const ImVec2 c = p + ImVec2(btn * 0.5f, btn * 0.5f);
+            const ImU32 xc = U32(hov ? kText : kTextDim);
+            dl->AddLine(c - ImVec2(5, 5), c + ImVec2(5, 5), xc, 2.f);
+            dl->AddLine(c + ImVec2(-5, 5), c + ImVec2(5, -5), xc, 2.f);
+            if (hov) ImGui::SetTooltip(detached ? "Masquer (INSER pour la rouvrir)" : "Fermer (INSER ou Échap)");
+        }
+
+        // Trait de separation sous la barre
+        const ImVec2 wp = ImGui::GetWindowPos();
+        ImGui::GetWindowDrawList()->AddLine({ wp.x, wp.y + kTopH }, { wp.x + ImGui::GetWindowWidth(), wp.y + kTopH },
+                                            IM_COL32(255, 255, 255, 12), 1.f);
+        ImGui::SetCursorPos({ 0.f, kTopH });
+        return wantDetach;
+    }
+
+    void DrawModuleList(Settings& s) {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 18.f, 16.f });
+        ImGui::BeginChild("##list", { ImGui::GetContentRegionAvail().x - kDetailW, 0.f }, ImGuiChildFlags_AlwaysUseWindowPadding);
+        ImGui::PopStyleVar();
+
+        // Titre de la liste
+        std::vector<int> items;
+        for (int i = 0; i < kModuleCount; ++i)
+            if (g_search[0] ? MatchesSearch(kModules[i]) : InCat(kModules[i], g_cat)) items.push_back(i);
+        {
+            if (ImFont* tf = TitleFontCur()) ImGui::PushFont(tf);
+            ImGui::TextUnformatted(g_search[0] ? "Résultats" : (g_cat == 0 ? "Tous les modules" : kCats[g_cat].name));
+            if (TitleFontCur()) ImGui::PopFont();
+            int on = 0, total = 0;
+            for (int i : items) if (kModules[i].toggle) { ++total; on += IsOn(kModules[i], s) ? 1 : 0; }
+            char sub[96];
+            if (g_search[0]) snprintf(sub, sizeof(sub), "%d pour « %s »", (int)items.size(), g_search);
+            else             snprintf(sub, sizeof(sub), "%d actifs sur %d", on, total);
+            ImGui::SameLine();
+            ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(sub).x);
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 6.f);
+            ImGui::TextDisabled("%s", sub);
+            ImGui::Dummy({ 0.f, 4.f });
+        }
+        if (items.empty()) {
+            ImGui::Dummy({ 0.f, 30.f });
+            ImGui::TextDisabled("Aucun module ne correspond.");
+        } else if (std::find(items.begin(), items.end(), g_sel) == items.end()) {
+            g_sel = items.front();
+        }
+
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float rowH = 62.f;
+        for (int i : items) {
+            const ModuleEntry& m = kModules[i];
+            const bool avail = !m.available || m.available();
+            const bool on = IsOn(m, s);
+            const bool sel = i == g_sel;
+            const float w = ImGui::GetContentRegionAvail().x;
+            const float swW = ImGui::GetFrameHeight() * 0.82f * 1.8f;
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+
+            ImGui::PushID(i);
+            if (ImGui::InvisibleButton("##row", { w - swW - 20.f, rowH })) g_sel = i;
+            const bool hov = ImGui::IsItemHovered();
+            if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+
+            if (sel) {
+                dl->AddRectFilled(p, p + ImVec2(w, rowH), U32(Mix(kCard, Accent(), 0.10f)), 11.f);
+                dl->AddRect(p, p + ImVec2(w, rowH), U32(Accent(0.45f)), 11.f, 0, 1.f);
+            } else if (hov) {
+                dl->AddRectFilled(p, p + ImVec2(w, rowH), IM_COL32(255, 255, 255, 8), 11.f);
+            }
+            // Icone
+            const ImVec2 ip = p + ImVec2(12.f, (rowH - 38.f) * 0.5f);
+            dl->AddRectFilled(ip, ip + ImVec2(38.f, 38.f), U32(on ? Accent(0.22f) : kFrame), 10.f);
+            DrawIcon(dl, ip + ImVec2(19.f, 19.f), 18.f, m.icon, U32(on ? Mix(Accent(), kText, 0.7f) : kTextDim));
+            // Nom + badges + description
+            const float tx = p.x + 62.f, textMax = w - 62.f - swW - 28.f;
+            const float lh = ImGui::GetTextLineHeight();
+            const float ty = p.y + (rowH - lh * 2.f - 2.f) * 0.5f;
+            dl->AddText({ tx, ty }, U32(avail ? kText : kTextDim), m.name);
+            ModuleBadges(dl, ImVec2(tx + ImGui::CalcTextSize(m.name).x + 8.f, ty + 3.f), m);
+            const float fs = ImGui::GetFontSize() * 0.86f;
+            const std::string d = Ellipsize(m.desc(), textMax / 0.86f);
+            dl->AddText(ImGui::GetFont(), fs, { tx, ty + lh + 2.f }, U32(kTextDim), d.c_str());
+
+            // Interrupteur (ou fleche si le module n'en a pas)
+            if (m.toggle) {
+                ImGui::SetCursorScreenPos({ p.x + w - swW - 12.f, p.y + (rowH - ImGui::GetFrameHeight() * 0.82f) * 0.5f });
+                ToggleSwitch("##sw", m.toggle(s), avail);
+            } else {
+                const ImVec2 c(p.x + w - 22.f, p.y + rowH * 0.5f);
+                dl->AddLine(c + ImVec2(-3, -5), c + ImVec2(2, 0), U32(kTextDim), 1.8f);
+                dl->AddLine(c + ImVec2(2, 0), c + ImVec2(-3, 5), U32(kTextDim), 1.8f);
+            }
+            ImGui::PopID();
+            ImGui::SetCursorScreenPos({ p.x, p.y + rowH });
+            ImGui::Dummy({ w, 4.f });
+        }
+
+        ImGui::Dummy({ 0.f, 6.f });
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled(DetachedMenu::InDetachedWindow()
+            ? "Pour déplacer le HUD à la souris, rattache le menu au jeu (ou utilise les positions à droite)."
+            : "Menu ouvert : fais glisser les éléments du HUD à l'écran pour les déplacer.");
+        ImGui::PopTextWrapPos();
+        ImGui::EndChild();
+    }
+
+    void DrawModuleDetail(Settings& s) {
+        ImGui::SameLine(0.f, 0.f);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, kPanel);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 20.f, 18.f });
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.f);
+        ImGui::BeginChild("##detail", { 0.f, 0.f }, ImGuiChildFlags_AlwaysUseWindowPadding);
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor();
+        {
+            const ImVec2 wp = ImGui::GetWindowPos();
+            ImGui::GetWindowDrawList()->AddLine(wp, { wp.x, wp.y + ImGui::GetWindowHeight() }, IM_COL32(255, 255, 255, 12), 1.f);
+        }
+        if (g_sel < 0 || g_sel >= kModuleCount) g_sel = 0;
+        const ModuleEntry& m = kModules[g_sel];
+        const bool avail = !m.available || m.available();
+        const bool on = IsOn(m, s);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+
+        g_cardX0 = ImGui::GetCursorPosX();
+        g_cardW = ImGui::GetContentRegionAvail().x;
+
+        // En-tete : icone, nom, interrupteur, description, badges
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        dl->AddRectFilled(p, p + ImVec2(44.f, 44.f), U32(on || !m.toggle ? Accent(0.22f) : kFrame), 11.f);
+        DrawIcon(dl, p + ImVec2(22.f, 22.f), 22.f, m.icon, U32(on || !m.toggle ? Mix(Accent(), kText, 0.7f) : kTextDim));
+        const float swW = ImGui::GetFrameHeight() * 0.82f * 1.8f;
+        ImGui::SetCursorPosX(g_cardX0 + 56.f);
+        ImGui::BeginGroup();
+        if (ImFont* tf = TitleFontCur()) ImGui::PushFont(tf);
+        ImGui::PushTextWrapPos(g_cardX0 + g_cardW - (m.toggle ? swW + 10.f : 0.f));
+        ImGui::TextUnformatted(m.name);
+        ImGui::PopTextWrapPos();
+        if (TitleFontCur()) ImGui::PopFont();
+        const ImVec2 badgeAt(ImGui::GetCursorScreenPos().x, ImGui::GetCursorScreenPos().y + 1.f);
+        if (m.perf || m.solo) { ModuleBadges(dl, badgeAt, m); ImGui::Dummy({ 0.f, ImGui::GetFontSize() * 0.62f + 6.f }); }
+        ImGui::EndGroup();
+        if (m.toggle) {
+            const ImVec2 back = ImGui::GetCursorScreenPos();
+            ImGui::SetCursorScreenPos({ p.x + g_cardW - swW, p.y + 6.f });
+            ToggleSwitch("##detailsw", m.toggle(s), avail);
+            ImGui::SetCursorScreenPos(back);
+        }
+        ImGui::SetCursorScreenPos({ p.x, std::max(ImGui::GetCursorScreenPos().y, p.y + 50.f) });
+        ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextUnformatted(m.desc());
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+        ImGui::Dummy({ 0.f, 4.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 6.f });
+
+        // Reglages du module
+        g_cardX0 = ImGui::GetCursorPosX();
+        g_cardW = ImGui::GetContentRegionAvail().x;
+        ImGui::PushID(m.id);
+        if (m.body) {
+            if (!avail) ImGui::BeginDisabled();
+            m.body(s);
+            if (!avail) ImGui::EndDisabled();
+        } else {
+            ImGui::TextDisabled("Aucun autre réglage : utilise l'interrupteur.");
+        }
+        ImGui::PopID();
+        ImGui::Dummy({ 0.f, 10.f });
+        ImGui::EndChild();
+    }
+
+    void DrawClientPage(Settings& s) {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 22.f, 18.f });
+        ImGui::BeginChild("##page", { 0.f, 0.f }, ImGuiChildFlags_AlwaysUseWindowPadding);
+        ImGui::PopStyleVar();
+        const Category& c = kCats[g_cat];
+        if (ImFont* tf = TitleFontCur()) ImGui::PushFont(tf);
+        ImGui::TextUnformatted(c.name);
+        if (TitleFontCur()) ImGui::PopFont();
+        ImGui::TextDisabled("%s", c.subtitle);
+        ImGui::Dummy({ 0.f, 6.f });
+        c.page(s);
+        ImGui::EndChild();
+    }
+}
+
+void Menu::Render() {
+    Settings& s = Config::GetSettings();
+    const bool detached = DetachedMenu::InDetachedWindow();
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+
+    // Taille : 1100 x 680, reduite si l'ecran est plus petit. Dans la fenetre detachee, le
+    // menu remplit toute la fenetre Windows.
+    const ImVec2 want(std::min(1100.f, display.x - 40.f), std::min(680.f, display.y - 40.f));
+    if (detached) {
+        ImGui::SetNextWindowPos({ 0.f, 0.f }, ImGuiCond_Always);
+        ImGui::SetNextWindowSize(display, ImGuiCond_Always);
+    } else {
+        ImGui::SetNextWindowSize(want, ImGuiCond_Always);
+        ImGui::SetNextWindowPos(display * 0.5f, g_recenter ? ImGuiCond_Always : ImGuiCond_FirstUseEver, { 0.5f, 0.5f });
+        g_recenter = false;
+    }
+    // Pendant qu'on deplace un element du HUD, le menu s'efface presque entierement.
+    const bool draggingHud = !detached && Hud::IsDragging();
+    ImGui::SetNextWindowBgAlpha(draggingHud ? 0.05f : 1.f);
+    if (draggingHud) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.15f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 0.f, 0.f });
+    if (detached) ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.f);
+    const bool visible = ImGui::Begin("##NexusMenu", nullptr,
+        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings |
+        (detached ? ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus : 0));
+    ImGui::PopStyleVar(detached ? 2 : 1);
+    if (!visible) { ImGui::End(); if (draggingHud) ImGui::PopStyleVar(); return; }
+
+    DrawSidebar(s);
     ImGui::SameLine(0.f, 0.f);
 
-    // ---- Contenu ------------------------------------------------------------------
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 22.f, 20.f });
-    ImGui::BeginChild("##content", { 0.f, 0.f }, ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 0.f, 0.f });
+    ImGui::BeginChild("##main", { 0.f, 0.f }, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
-    {
-        const Tab& tab = kTabs[g_tab];
-        const float right = ImGui::GetContentRegionAvail().x;
-        const float x0 = ImGui::GetCursorPosX();
-
-        if (Ui::TitleFont) ImGui::PushFont(Ui::TitleFont);
-        ImGui::TextUnformatted(tab.name);
-        if (Ui::TitleFont) ImGui::PopFont();
-
-        // Bouton fermer
-        const float btn = 28.f;
-        ImGui::SameLine(x0 + right - btn);
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        if (ImGui::InvisibleButton("##close", { btn, btn })) Ui::ToggleMenu();
-        const bool hov = ImGui::IsItemHovered();
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        if (hov) dl->AddRectFilled(p, p + ImVec2(btn, btn), IM_COL32(255, 255, 255, 18), 6.f);
-        const ImVec2 c = p + ImVec2(btn * 0.5f, btn * 0.5f);
-        const ImU32 xc = U32(hov ? kText : kTextDim);
-        dl->AddLine(c - ImVec2(5, 5), c + ImVec2(5, 5), xc, 2.f);
-        dl->AddLine(c + ImVec2(-5, 5), c + ImVec2(5, -5), xc, 2.f);
-
-        ImGui::TextDisabled("%s", tab.subtitle);
-        ImGui::Dummy({ 0.f, 8.f });
-
-        tab.draw(s);
+    const bool wantDetach = DrawTopBar(detached);
+    if (g_search[0] || kCats[g_cat].module >= -1) {
+        DrawModuleList(s);
+        DrawModuleDetail(s);
+    } else {
+        DrawClientPage(s);
     }
     ImGui::EndChild();
+
+    // ---- Detacher : bouton, ou glisser le menu hors de la fenetre du jeu -------------------
+    if (!detached) {
+        const ImVec2 wpos = ImGui::GetWindowPos(), wsize = ImGui::GetWindowSize();
+        HWND game = InputHook::Window();
+        static bool  s_moving = false;
+        static POINT s_grab{};                 // decalage curseur / coin du menu (pixels)
+        bool doDetach = wantDetach;
+        POINT at{};                            // coin haut-gauche de la future fenetre (ecran)
+        if (wantDetach && game) {
+            POINT o{ (LONG)wpos.x, (LONG)wpos.y };
+            ClientToScreen(game, &o);
+            at = o;
+        }
+        // Deplacement de la fenetre ImGui = clic maintenu sur une zone vide du menu.
+        const bool winDrag = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+                             ImGui::IsMouseDragging(ImGuiMouseButton_Left, 4.f) && !ImGui::IsAnyItemActive() &&
+                             !Hud::IsDragging();
+        if (winDrag && !s_moving && game) {
+            s_moving = true;
+            POINT cur; GetCursorPos(&cur);
+            POINT o{ (LONG)wpos.x, (LONG)wpos.y };
+            ClientToScreen(game, &o);
+            s_grab = { cur.x - o.x, cur.y - o.y };
+        }
+        if (s_moving && game) {
+            // Le curseur peut sortir de la fenetre du jeu (2e ecran) : on lit sa position reelle.
+            POINT cur; GetCursorPos(&cur);
+            POINT rel = cur; ScreenToClient(game, &rel);
+            RECT rc{}; GetClientRect(game, &rc);
+            const bool outside = rel.x < 0 || rel.y < 0 || rel.x >= rc.right || rel.y >= rc.bottom;
+            if (outside) {
+                ImGui::SetTooltip("Relâche pour ouvrir le menu dans sa propre fenêtre");
+            }
+            const bool down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+            if (!down) {
+                s_moving = false;
+                if (outside) {
+                    doDetach = true;
+                    at = { cur.x - s_grab.x, cur.y - s_grab.y };
+                    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);   // relache hors du jeu
+                }
+            }
+        }
+        if (doDetach) {
+            s_moving = false;
+            g_recenter = true;
+            DetachedMenu::Open(at.x, at.y, (int)wsize.x, (int)wsize.y);
+            if (Ui::IsMenuOpen()) Ui::ToggleMenu();
+        }
+    }
 
     ImGui::End();
     if (draggingHud) ImGui::PopStyleVar();   // Alpha
 }
+
+// ---- Fenetre detachee : meme menu, dans le contexte ImGui de la fenetre Windows ---------
+void Ui::RenderDetached() {
+    ApplyTheme();
+    Menu::Render();
+}
+
+// Verrou des images ImGui : le jeu et la fenetre detachee dessinent chacun dans leur propre
+// contexte, mais ImGui n'a qu'un contexte "courant" global. Chaque image (et chaque message
+// transmis a ImGui) se fait donc sous ce verrou, apres avoir choisi son contexte.
+namespace { std::recursive_mutex g_frameMutex; }
+void Ui::LockFrame()   { g_frameMutex.lock(); }
+void Ui::UnlockFrame() { g_frameMutex.unlock(); }
+
+// ---- Widgets du menu, pour les reglages des modules definis ailleurs ---------------------
+void MenuKit::RowLabel(const char* label) { ::RowLabel(label); }
+void MenuKit::RowToggle(const char* label, bool* v) { ::RowToggle(label, v); }
+bool MenuKit::Segmented(const char* id, int* v, const char* const* items, int n) { return ::Segmented(id, v, items, n); }
+void MenuKit::PosControls(const char* tag, int& anchor, float& marginX, float& marginY,
+                          float* scale, float minScale, float maxScale, float* bgAlpha) {
+    ::PosControls(tag, anchor, marginX, marginY, scale, minScale, maxScale, bgAlpha);
+}
+bool MenuKit::KeyBindButton(const char* id, int* vk) { return ::KeyBindButton(id, vk); }
+void MenuKit::SoloOnlyNote(const char* text) { ::SoloOnlyNote(text); }

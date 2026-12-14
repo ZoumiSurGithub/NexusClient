@@ -2,6 +2,7 @@
 #include "InputHook.h"
 #include "Client.h"
 #include "ui/Ui.h"
+#include "ui/DetachedMenu.h"
 #include "core/Config.h"
 #include "core/Logger.h"
 #include "modules/Screenshot.h"
@@ -70,6 +71,33 @@ namespace {
         if (code != HC_ACTION) return CallNextHookEx(nullptr, code, wp, lp);
         const auto* k = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
         const bool injected = (k->flags & LLKHF_INJECTED) != 0;
+
+        // Menu detache dans sa propre fenetre, au premier plan : on lui relaie les frappes
+        // (le jeu coupe les messages clavier classiques de tout le processus). On ne bloque
+        // rien : le jeu n'a pas le focus a ce moment-la.
+        if (!injected && DetachedMenu::IsForeground()) {
+            const DWORD dvk = k->vkCode;
+            const bool kd = (wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN), ku = (wp == WM_KEYUP || wp == WM_SYSKEYUP);
+            if (dvk < 256) {
+                if (kd) g_kb[dvk] |= 0x80; else if (ku) g_kb[dvk] &= ~0x80;
+                if (dvk == VK_CAPITAL && kd) g_kb[VK_CAPITAL] ^= 0x01;
+            }
+            g_kb[VK_SHIFT]   = (g_kb[VK_LSHIFT]   | g_kb[VK_RSHIFT])   & 0x80;
+            g_kb[VK_CONTROL] = (g_kb[VK_LCONTROL] | g_kb[VK_RCONTROL]) & 0x80;
+            g_kb[VK_MENU]    = (g_kb[VK_LMENU]    | g_kb[VK_RMENU])    & 0x80;
+            if (dvk != VK_INSERT && dvk != VK_END) {
+                DetachedMenu::QueueInput(kd ? WM_KEYDOWN : WM_KEYUP, dvk, 0);
+                if (kd) {
+                    WCHAR buf[8] = {};
+                    const UINT sc = k->scanCode ? k->scanCode : MapVirtualKeyW(dvk, MAPVK_VK_TO_VSC);
+                    const int n = ToUnicodeEx(dvk, sc, g_kb, buf, 8, 4, GetKeyboardLayout(0));
+                    for (int i = 0; i < n; ++i)
+                        if (buf[i] >= 0x20 && buf[i] != 0x7F) DetachedMenu::QueueInput(WM_CHAR, buf[i], 0);
+                }
+            }
+            return CallNextHookEx(nullptr, code, wp, lp);
+        }
+
         if (!Ui::IsMenuOpen() || injected) return CallNextHookEx(nullptr, code, wp, lp);
 
         // Laisser le clavier a une AUTRE application si elle est au premier plan (Alt+Tab).

@@ -9,6 +9,24 @@ namespace Ui {
     bool IsMenuOpen();
     inline ImFont* TitleFont = nullptr;   // Segoe UI Semibold, charge par RenderHook
     ImVec4 AccentColor(float a = 1.f);    // couleur d'accent courante (anime si Rainbow actif)
+    void RenderDetached();                // une image du menu dans la fenetre detachee (son contexte ImGui)
+    // Verrou partage par le rendu du jeu et la fenetre detachee : ImGui n'a qu'un contexte
+    // courant global, chaque image se fait donc sous ce verrou (recursif).
+    void LockFrame();
+    void UnlockFrame();
+}
+
+// Widgets du menu, pour dessiner les reglages d'un module depuis un autre fichier
+// (meme rendu que les modules de Menu.cpp, dans le panneau de droite).
+namespace MenuKit {
+    void RowLabel(const char* label);                       // "libelle ....... [widget suivant]"
+    void RowToggle(const char* label, bool* v);             // libelle + interrupteur
+    bool Segmented(const char* id, int* v, const char* const* items, int n);
+    void PosControls(const char* tag, int& anchor, float& marginX, float& marginY,
+                     float* scale = nullptr, float minScale = 0.6f, float maxScale = 3.0f,
+                     float* bgAlpha = nullptr);
+    bool KeyBindButton(const char* id, int* vk);
+    void SoloOnlyNote(const char* text);                    // note "solo uniquement" + etat Actif / Bloque
 }
 
 namespace Hud {
