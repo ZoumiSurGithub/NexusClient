@@ -8,6 +8,7 @@
 #include "modules/Stats.h"
 #include "modules/Zoom.h"
 #include "modules/Screenshot.h"
+#include "modules/FpsBoost.h"
 #include <windows.h>
 #include <imgui.h>
 #include <cstdio>
@@ -426,7 +427,8 @@ void Hud::RenderArmor(bool edit) {
 
     // Animations : remplissage lisse par piece + pulsation pour les pieces basses.
     const float dt    = ImGui::GetIO().DeltaTime;
-    const float pulse = 0.5f + 0.5f * sinf((float)ImGui::GetTime() * 9.4248f);   // ~1.5 Hz
+    const bool  noFx  = FpsBoost::ReducedFx();   // Boost FPS : ni pulsation ni remplissage anime
+    const float pulse = noFx ? 0.f : 0.5f + 0.5f * sinf((float)ImGui::GetTime() * 9.4248f);   // ~1.5 Hz
     static float animR[Game::SlotCount];
     static bool  animInit = false;
     if (!animInit) { for (int k = 0; k < Game::SlotCount; ++k) animR[k] = 0.f; animInit = true; }
@@ -445,7 +447,8 @@ void Hud::RenderArmor(bool edit) {
         const bool low = hasDura && ratio * 100.f < float(s.lowThreshold);
         // remplissage lisse vers la valeur cible
         const float target = hasDura ? ratio : 0.f;
-        animR[i] += (target - animR[i]) * (1.f - expf(-dt * 10.f));
+        if (noFx) animR[i] = target;
+        else      animR[i] += (target - animR[i]) * (1.f - expf(-dt * 10.f));
         const ImVec4 color = it.present ? DurabilityColor(animR[i]) : ImVec4(0.6f, 0.6f, 0.6f, 1.f);
 
         // Libelle = nom reel de l'objet (ex. "Casque en diamant") sinon libelle generique.

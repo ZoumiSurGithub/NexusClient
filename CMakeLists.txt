@@ -94,6 +94,7 @@ add_library(Nexus SHARED
     client/core/Logger.cpp
     client/core/Config.cpp
     client/core/SigScan.cpp
+    client/core/GameOptions.cpp
     client/hooks/RenderHook.cpp
     client/hooks/InputHook.cpp
     client/hooks/MouseBlock.cpp
@@ -117,6 +118,7 @@ add_library(Nexus SHARED
     client/modules/Waypoints.cpp
     client/modules/Cooldowns.cpp
     client/modules/Session.cpp
+    client/modules/FpsBoost.cpp
     client/ui/Hud.cpp
     client/ui/HudExtra.cpp
     client/ui/Menu.cpp
@@ -144,6 +146,7 @@ add_executable(NexusLauncher WIN32
     launcher/Launcher.cpp
     launcher/Updater.cpp
     launcher/StbImageLauncher.cpp
+    client/core/GameOptions.cpp
     launcher/launcher.rc)
 target_include_directories(NexusLauncher PRIVATE client third_party ${CMAKE_BINARY_DIR}/generated)
 target_compile_definitions(NexusLauncher PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)

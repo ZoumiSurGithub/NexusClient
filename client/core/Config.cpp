@@ -545,6 +545,18 @@ void Config::LoadSettings() {
     s.pauseReminderEnabled = ReadInt(f_, L"pause_reminder", L"enabled", s.pauseReminderEnabled) != 0;
     s.pauseReminderMinutes = static_cast<int>(ReadInt(f_, L"pause_reminder", L"minutes", s.pauseReminderMinutes));
     s.deathShotEnabled = ReadInt(f_, L"death_screenshot", L"enabled", s.deathShotEnabled) != 0;
+    s.fpsBoost.enabled = ReadInt(f_, L"fps_boost", L"enabled", s.fpsBoost.enabled) != 0;
+    s.fpsBoost.simpleGraphics = ReadInt(f_, L"fps_boost", L"simple_graphics", s.fpsBoost.simpleGraphics) != 0;
+    s.fpsBoost.particles = ReadInt(f_, L"fps_boost", L"particles", s.fpsBoost.particles) != 0;
+    s.fpsBoost.animations = ReadInt(f_, L"fps_boost", L"animations", s.fpsBoost.animations) != 0;
+    s.fpsBoost.clouds = ReadInt(f_, L"fps_boost", L"clouds", s.fpsBoost.clouds) != 0;
+    s.fpsBoost.fancySky = ReadInt(f_, L"fps_boost", L"fancy_sky", s.fpsBoost.fancySky) != 0;
+    s.fpsBoost.leaves = ReadInt(f_, L"fps_boost", L"leaves", s.fpsBoost.leaves) != 0;
+    s.fpsBoost.smoothLighting = ReadInt(f_, L"fps_boost", L"smooth_lighting", s.fpsBoost.smoothLighting) != 0;
+    s.fpsBoost.waterParticles = ReadInt(f_, L"fps_boost", L"water_particles", s.fpsBoost.waterParticles) != 0;
+    s.fpsBoost.antialiasing = ReadInt(f_, L"fps_boost", L"antialiasing", s.fpsBoost.antialiasing) != 0;
+    s.fpsBoost.vsync = ReadInt(f_, L"fps_boost", L"vsync", s.fpsBoost.vsync) != 0;
+    s.fpsBoostPriority = ReadInt(f_, L"fps_boost", L"priority", s.fpsBoostPriority) != 0;
 }
 
 void Config::SaveSettings() {
@@ -821,6 +833,18 @@ void Config::SaveSettings() {
     WriteVal(f_, L"pause_reminder", L"enabled", b(s.pauseReminderEnabled));
     WriteVal(f_, L"pause_reminder", L"minutes", n(s.pauseReminderMinutes));
     WriteVal(f_, L"death_screenshot", L"enabled", b(s.deathShotEnabled));
+    WriteVal(f_, L"fps_boost", L"enabled", b(s.fpsBoost.enabled));
+    WriteVal(f_, L"fps_boost", L"simple_graphics", b(s.fpsBoost.simpleGraphics));
+    WriteVal(f_, L"fps_boost", L"particles", b(s.fpsBoost.particles));
+    WriteVal(f_, L"fps_boost", L"animations", b(s.fpsBoost.animations));
+    WriteVal(f_, L"fps_boost", L"clouds", b(s.fpsBoost.clouds));
+    WriteVal(f_, L"fps_boost", L"fancy_sky", b(s.fpsBoost.fancySky));
+    WriteVal(f_, L"fps_boost", L"leaves", b(s.fpsBoost.leaves));
+    WriteVal(f_, L"fps_boost", L"smooth_lighting", b(s.fpsBoost.smoothLighting));
+    WriteVal(f_, L"fps_boost", L"water_particles", b(s.fpsBoost.waterParticles));
+    WriteVal(f_, L"fps_boost", L"antialiasing", b(s.fpsBoost.antialiasing));
+    WriteVal(f_, L"fps_boost", L"vsync", b(s.fpsBoost.vsync));
+    WriteVal(f_, L"fps_boost", L"priority", b(s.fpsBoostPriority));
 }
 
 std::vector<QuickCommand>& Config::Commands() { return g_commands; }

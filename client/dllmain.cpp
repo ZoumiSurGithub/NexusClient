@@ -17,6 +17,7 @@
 #include "modules/ChatSender.h"
 #include "modules/Network.h"
 #include "modules/DiscordRPC.h"
+#include "modules/FpsBoost.h"
 #include <windows.h>
 #include <MinHook.h>
 #include <atomic>
@@ -136,6 +137,7 @@ namespace {
 
         MouseBlock::Init();        // camera figee quand le menu est ouvert
         FocusGrab::Init();         // retrait du focus au jeu quand le menu est ouvert
+        FpsBoost::Init();          // boost FPS : priorite du processus + etat d'options.txt
         Network::Init();           // detection du serveur (pour Discord)
         DiscordRPC::Start();
 
@@ -154,6 +156,7 @@ namespace {
         for (int i = 0; i < 40 && !RenderHook::IsShutdownComplete(); ++i) Sleep(50);
 
         FocusGrab::Shutdown();
+        FpsBoost::Shutdown();      // remet la priorite d'origine de Minecraft
         Game::Shutdown();
         AutoSprint::Shutdown();
         HealthBars::Shutdown();

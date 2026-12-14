@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <filesystem>
+#include "GameOptions.h"
 
 // Chaine de pointeurs : module Minecraft.Windows.exe + offsets successifs.
 // offs[0]   = RVA de la case base (dans le module), dereferencee pour obtenir le 1er noeud
@@ -456,6 +457,11 @@ struct Settings {
 
     // Capture d'ecran automatique a la mort
     bool  deathShotEnabled = false;
+
+    // Boost FPS : reglages graphiques du jeu (appliques par le launcher, voir GameOptions.h)
+    // + allegements cote Nexus (animations du menu/HUD coupees, priorite du processus).
+    GameOptions::BoostChoices fpsBoost;
+    bool  fpsBoostPriority = true;      // Minecraft en priorite "au-dessus de la normale" + pas d'economie d'energie
 
     // Mode demo : affiche de fausses valeurs (utile tant que les offsets ne sont pas configures)
     bool  demoMode = false;
