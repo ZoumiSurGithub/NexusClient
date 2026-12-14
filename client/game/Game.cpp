@@ -1242,13 +1242,16 @@ static int CeilingKind(int x, int py, int z) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 
     int solid = 0, foliage = 0;                            // classifie hors SEH (BlockNameOf a sa propre garde)
+    bool centerSolid = false;                              // colonne du joueur (index 4 du 3x3)
     for (int i = 0; i < nc; ++i) {
         if (!ceils[i]) continue;                           // ciel
         char nm[80];
         if (!BlockNameOf(ceils[i], nm, sizeof(nm))) continue;
-        if (IsFoliageName(nm)) ++foliage; else ++solid;
+        if (IsFoliageName(nm)) ++foliage; else { ++solid; if (i == 4) centerSolid = true; }
     }
-    if (solid >= 6) return 2;                              // majorite rocheuse au-dessus -> grotte
+    // Grotte seulement si le joueur lui-meme a de la roche au-dessus : colle a une falaise ou
+    // sous un surplomb, les colonnes voisines voient la montagne alors qu'on est dehors.
+    if (centerSolid && solid >= 6) return 2;               // majorite rocheuse au-dessus -> grotte
     if (foliage >= 3) return 1;                            // surtout du feuillage -> arbre (surface)
     return 0;                                              // ciel / peu couvert -> surface
 }
@@ -1269,6 +1272,15 @@ bool Game::SurfaceColumn(int x, int z, int yTop, int yBottom, int& outY, uint32_
     __try {
         if (s_airBs != bs) { s_air = BsGetBlock(bs, gb, x, 330, z); s_airBs = bs; }
         if (!s_air) return false;
+        // Colonne plus haute que la fenetre (montagne a cote du joueur) : le haut de la fenetre
+        // tombe dans la roche -> on remonte par pas de 4 jusqu'a l'air pour trouver le vrai sommet.
+        {
+            void* b0 = BsGetBlock(bs, gb, x, yTop, z);
+            while (b0 && b0 != s_air && yTop < 319) {
+                yTop = (yTop + 4 > 319) ? 319 : yTop + 4;
+                b0 = BsGetBlock(bs, gb, x, yTop, z);
+            }
+        }
         for (int y = yTop; y >= yBottom && nc < 6; --y) {
             void* blk = BsGetBlock(bs, gb, x, y, z);
             if (blk && blk != s_air) { cands[nc] = blk; candY[nc] = y; ++nc; }
