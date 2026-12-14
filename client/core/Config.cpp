@@ -487,6 +487,32 @@ void Config::LoadSettings() {
     s.serverInfoAddress = ReadInt(f_, L"server_info", L"address", s.serverInfoAddress) != 0;
     s.serverInfoPing = ReadInt(f_, L"server_info", L"ping", s.serverInfoPing) != 0;
     s.serverInfoPlayers = ReadInt(f_, L"server_info", L"players", s.serverInfoPlayers) != 0;
+    s.hiveName = ReadStr(f_, L"hive", L"name", s.hiveName.c_str());
+    s.hiveGame = static_cast<int>(ReadInt(f_, L"hive", L"game", s.hiveGame));
+    s.hiveOnlyOnHive = ReadInt(f_, L"hive", L"only_on_hive", s.hiveOnlyOnHive) != 0;
+    s.hiveStatsEnabled = ReadInt(f_, L"hive", L"enabled", s.hiveStatsEnabled) != 0;
+    s.hiveStatsX = ReadFloat(f_, L"hive", L"x", s.hiveStatsX);
+    s.hiveStatsY = ReadFloat(f_, L"hive", L"y", s.hiveStatsY);
+    s.hiveStatsAnchor = static_cast<int>(ReadInt(f_, L"hive", L"anchor", s.hiveStatsAnchor));
+    s.hiveStatsMargin = ReadFloat(f_, L"hive", L"margin", s.hiveStatsMargin);
+    s.hiveStatsHotbarY = ReadFloat(f_, L"hive", L"hotbar_y", s.hiveStatsHotbarY);
+    s.hiveStatsScale = ReadFloat(f_, L"hive", L"scale", s.hiveStatsScale);
+    s.hiveStatsBgAlpha = ReadFloat(f_, L"hive", L"bg_transparency", s.hiveStatsBgAlpha);
+    s.hiveShowLevel = ReadInt(f_, L"hive", L"show_level", s.hiveShowLevel) != 0;
+    s.hiveShowWins = ReadInt(f_, L"hive", L"show_wins", s.hiveShowWins) != 0;
+    s.hiveShowKd = ReadInt(f_, L"hive", L"show_kd", s.hiveShowKd) != 0;
+    s.hiveShowFkdr = ReadInt(f_, L"hive", L"show_fkdr", s.hiveShowFkdr) != 0;
+    s.hiveShowPlayed = ReadInt(f_, L"hive", L"show_played", s.hiveShowPlayed) != 0;
+    s.hiveShowExtra = ReadInt(f_, L"hive", L"show_extra", s.hiveShowExtra) != 0;
+    s.hiveSessionEnabled = ReadInt(f_, L"hive_session", L"enabled", s.hiveSessionEnabled) != 0;
+    s.hiveSessionX = ReadFloat(f_, L"hive_session", L"x", s.hiveSessionX);
+    s.hiveSessionY = ReadFloat(f_, L"hive_session", L"y", s.hiveSessionY);
+    s.hiveSessionAnchor = static_cast<int>(ReadInt(f_, L"hive_session", L"anchor", s.hiveSessionAnchor));
+    s.hiveSessionMargin = ReadFloat(f_, L"hive_session", L"margin", s.hiveSessionMargin);
+    s.hiveSessionHotbarY = ReadFloat(f_, L"hive_session", L"hotbar_y", s.hiveSessionHotbarY);
+    s.hiveSessionScale = ReadFloat(f_, L"hive_session", L"scale", s.hiveSessionScale);
+    s.hiveSessionBgAlpha = ReadFloat(f_, L"hive_session", L"bg_transparency", s.hiveSessionBgAlpha);
+    s.hiveSessionXp = ReadInt(f_, L"hive_session", L"xp", s.hiveSessionXp) != 0;
 }
 
 void Config::SaveSettings() {
@@ -705,6 +731,32 @@ void Config::SaveSettings() {
     WriteVal(f_, L"server_info", L"address", b(s.serverInfoAddress));
     WriteVal(f_, L"server_info", L"ping", b(s.serverInfoPing));
     WriteVal(f_, L"server_info", L"players", b(s.serverInfoPlayers));
+    WriteVal(f_, L"hive", L"name", std::wstring(s.hiveName.begin(), s.hiveName.end()));   // pseudo ASCII
+    WriteVal(f_, L"hive", L"game", n(s.hiveGame));
+    WriteVal(f_, L"hive", L"only_on_hive", b(s.hiveOnlyOnHive));
+    WriteVal(f_, L"hive", L"enabled", b(s.hiveStatsEnabled));
+    WriteVal(f_, L"hive", L"x", n(s.hiveStatsX));
+    WriteVal(f_, L"hive", L"y", n(s.hiveStatsY));
+    WriteVal(f_, L"hive", L"anchor", n(s.hiveStatsAnchor));
+    WriteVal(f_, L"hive", L"margin", n(s.hiveStatsMargin));
+    WriteVal(f_, L"hive", L"hotbar_y", n(s.hiveStatsHotbarY));
+    WriteVal(f_, L"hive", L"scale", n(s.hiveStatsScale));
+    WriteVal(f_, L"hive", L"bg_transparency", n(s.hiveStatsBgAlpha));
+    WriteVal(f_, L"hive", L"show_level", b(s.hiveShowLevel));
+    WriteVal(f_, L"hive", L"show_wins", b(s.hiveShowWins));
+    WriteVal(f_, L"hive", L"show_kd", b(s.hiveShowKd));
+    WriteVal(f_, L"hive", L"show_fkdr", b(s.hiveShowFkdr));
+    WriteVal(f_, L"hive", L"show_played", b(s.hiveShowPlayed));
+    WriteVal(f_, L"hive", L"show_extra", b(s.hiveShowExtra));
+    WriteVal(f_, L"hive_session", L"enabled", b(s.hiveSessionEnabled));
+    WriteVal(f_, L"hive_session", L"x", n(s.hiveSessionX));
+    WriteVal(f_, L"hive_session", L"y", n(s.hiveSessionY));
+    WriteVal(f_, L"hive_session", L"anchor", n(s.hiveSessionAnchor));
+    WriteVal(f_, L"hive_session", L"margin", n(s.hiveSessionMargin));
+    WriteVal(f_, L"hive_session", L"hotbar_y", n(s.hiveSessionHotbarY));
+    WriteVal(f_, L"hive_session", L"scale", n(s.hiveSessionScale));
+    WriteVal(f_, L"hive_session", L"bg_transparency", n(s.hiveSessionBgAlpha));
+    WriteVal(f_, L"hive_session", L"xp", b(s.hiveSessionXp));
 }
 
 std::vector<QuickCommand>& Config::Commands() { return g_commands; }

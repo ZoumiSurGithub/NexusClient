@@ -47,6 +47,8 @@ namespace Hud {
     void RenderNotifications();           // repere enregistre, alerte de durabilite
     void RenderCooldowns(bool editMode);  // secondes restantes des objets en recharge
     void RenderServerInfo(bool editMode); // adresse, ping, joueurs du serveur
+    void RenderHiveStats(bool editMode);  // The Hive : niveau, victoires, K/D du jeu choisi
+    void RenderHiveSession(bool editMode);// The Hive : gains depuis le lancement du jeu
     bool IsDragging();        // un element du HUD est en train d'etre deplace (menu ouvert)
     void ResetDrag();
 }

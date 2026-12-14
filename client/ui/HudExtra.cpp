@@ -10,10 +10,12 @@
 #include "modules/Waypoints.h"
 #include "modules/Cooldowns.h"
 #include "modules/Network.h"
+#include "modules/Hive.h"
 #include <windows.h>
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
@@ -494,6 +496,173 @@ void Hud::RenderServerInfo(bool edit) {
         ImGui::SameLine(0.f, 3.f * scale);
         if (srv.maxPlayers > 0) ImGui::TextColored(dim, "/ %d joueurs", srv.maxPlayers);
         else                    ImGui::TextColored(dim, "joueurs");
+    }
+    HudKit::End();
+}
+
+// =====================================================================================
+//  The Hive : stats du joueur (jeu choisi) et gains de la session
+//  Chiffres de l'API publique de The Hive (comme sur le site), rien n'est lu dans le jeu.
+// =====================================================================================
+namespace {
+    constexpr unsigned kHiveRefreshMs = 90000;   // l'API ne bouge qu'en fin de partie
+
+    // Valeurs factices pour placer le panneau (mode edition) sans pseudo ni connexion.
+    Hive::Player HiveDemo(int game) {
+        Hive::Player p;
+        p.state = Hive::State::Ok; p.name = "Pseudo"; p.rank = "PLUS";
+        Hive::GameStats& g = p.games[game];
+        g.present = true; g.xp = 215000; g.level = 54; g.prestige = 1; g.played = 2130; g.victories = 1234;
+        g.kills = 8420; g.deaths = 4570; g.finalKills = 1980; g.extraLabel = "Lits détruits"; g.extra = 812;
+        return p;
+    }
+
+    // "12 345" : espace entre les milliers, comme en francais (espace normale : la police du
+    // HUD n'a pas forcement l'espace fine insecable).
+    const char* Thousands(long long v, char* buf, size_t n) {
+        char raw[32]; snprintf(raw, sizeof(raw), "%lld", v < 0 ? -v : v);
+        const int len = (int)strlen(raw);
+        size_t o = 0;
+        if (v < 0 && o + 1 < n) buf[o++] = '-';
+        for (int i = 0; i < len && o + 4 < n; ++i) {
+            if (i > 0 && (len - i) % 3 == 0) buf[o++] = ' ';
+            buf[o++] = raw[i];
+        }
+        buf[o] = 0;
+        return buf;
+    }
+
+    bool HiveVisible(bool enabled, bool edit) {
+        if (!enabled) return false;
+        if (edit) return true;
+        return !Config::GetSettings().hiveOnlyOnHive || Hive::OnHive();
+    }
+
+    // Ligne "libelle .... valeur" avec une colonne de valeurs alignee.
+    void HiveRow(const char* label, float col, const ImVec4& valueCol, const char* fmt, ...) {
+        ImGui::TextColored(ImVec4(1.f, 1.f, 1.f, 0.6f), "%s", label);
+        ImGui::SameLine(col);
+        char buf[96];
+        va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
+        ImGui::TextColored(valueCol, "%s", buf);
+    }
+
+    ImVec4 RatioColor(float r) {
+        return r >= 2.f ? ImVec4(0.35f, 0.90f, 0.40f, 1.f) : r >= 1.f ? ImVec4(1.f, 1.f, 1.f, 1.f)
+                                                                     : ImVec4(1.f, 0.55f, 0.35f, 1.f);
+    }
+
+    // Message d'etat (pas de pseudo, chargement, introuvable...). true si un message a ete affiche.
+    bool HiveStatus(const Hive::Player& p, const std::string& name, int game) {
+        const ImVec4 dim(1.f, 1.f, 1.f, 0.6f);
+        if (name.empty())                              { ImGui::TextColored(dim, "Indique ton pseudo dans le menu (The Hive)"); return true; }
+        if (p.state == Hive::State::Loading ||
+            p.state == Hive::State::None)              { ImGui::TextColored(dim, "Chargement des stats..."); return true; }
+        if (p.state == Hive::State::NotFound)          { ImGui::TextColored(dim, "%s : introuvable sur The Hive", name.c_str()); return true; }
+        if (p.state == Hive::State::RateLimited)       { ImGui::TextColored(dim, "API de The Hive saturée, nouvel essai bientôt"); return true; }
+        if (p.state == Hive::State::Error)             { ImGui::TextColored(dim, "API de The Hive injoignable"); return true; }
+        if (!p.games[game].present)                    { ImGui::TextColored(dim, "Jamais joué à %s", Hive::GameAt(game).name); return true; }
+        return false;
+    }
+}
+
+void Hud::RenderHiveStats(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!HiveVisible(s.hiveStatsEnabled, edit)) return;
+    const int game = std::clamp(s.hiveGame, 0, Hive::GameCount() - 1);
+    const std::string name = Hive::MyName();
+    Hive::Player p = name.empty() ? Hive::Player{} : Hive::Get(name, kHiveRefreshMs);
+    if (edit && (p.state != Hive::State::Ok || !p.games[game].present)) p = HiveDemo(game);
+
+    const float scale = s.hiveStatsScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##hivestats", s.hiveStatsAnchor, s.hiveStatsMargin, s.hiveStatsHotbarY,
+                               s.hiveStatsX, s.hiveStatsY, scale, true, edit, s.hiveStatsBgAlpha)) { HudKit::End(); return; }
+    const ImVec4 dim(1.f, 1.f, 1.f, 0.6f), white(1.f, 1.f, 1.f, 1.f);
+    ImGui::TextColored(Accent(), "THE HIVE");
+    ImGui::SameLine(0.f, 6.f * scale);
+    ImGui::TextColored(dim, "%s", Hive::GameAt(game).name);
+    if (!HiveStatus(p, name, game)) {
+        const Hive::GameStats& g = p.games[game];
+        // Colonne des valeurs : juste apres le libelle le plus long affiche
+        float col = ImGui::CalcTextSize("Victoires").x;
+        if (s.hiveShowExtra && g.extraLabel[0]) col = std::max(col, ImGui::CalcTextSize(g.extraLabel).x);
+        col += ImGui::GetCursorPosX() + 10.f * scale;
+        char a[32], b[32];
+        if (s.hiveShowLevel) {
+            if (g.prestige > 0) HiveRow("Niveau", col, white, "%d  (prestige %lld)", g.level, g.prestige);
+            else                HiveRow("Niveau", col, white, "%d", g.level);
+        }
+        if (s.hiveShowWins && g.victories >= 0) {
+            const float wr = g.WinRate();
+            if (wr >= 0.f) HiveRow("Victoires", col, white, "%s  (%.0f %%)", Thousands(g.victories, a, sizeof(a)), wr);
+            else           HiveRow("Victoires", col, white, "%s", Thousands(g.victories, a, sizeof(a)));
+        }
+        if (s.hiveShowKd && g.Kd() >= 0.f)
+            HiveRow("K/D", col, RatioColor(g.Kd()), "%.2f  (%s / %s)", g.Kd(),
+                    Thousands(g.kills, a, sizeof(a)), Thousands(g.deaths, b, sizeof(b)));
+        if (s.hiveShowFkdr && g.Fkdr() >= 0.f)
+            HiveRow("FKDR", col, RatioColor(g.Fkdr()), "%.2f", g.Fkdr());
+        if (s.hiveShowPlayed && g.played >= 0)
+            HiveRow("Parties", col, white, "%s", Thousands(g.played, a, sizeof(a)));
+        if (s.hiveShowExtra && g.extraLabel[0] && g.extra >= 0)
+            HiveRow(g.extraLabel, col, white, "%s", Thousands(g.extra, a, sizeof(a)));
+    }
+    HudKit::End();
+}
+
+void Hud::RenderHiveSession(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!HiveVisible(s.hiveSessionEnabled, edit)) return;
+    const int game = std::clamp(s.hiveGame, 0, Hive::GameCount() - 1);
+    const std::string name = Hive::MyName();
+    Hive::Player cur = name.empty() ? Hive::Player{} : Hive::Get(name, kHiveRefreshMs);
+    Hive::Player base;
+    const bool haveBase = cur.state == Hive::State::Ok && Hive::SessionBaseline(name, base);
+    bool demo = false;
+    if (edit && (!haveBase || !cur.games[game].present)) {
+        demo = true;
+        base = HiveDemo(game); cur = base;
+        Hive::GameStats& g = cur.games[game];
+        g.played += 7; g.victories += 4; g.kills += 23; g.deaths += 6; g.finalKills += 5; g.xp += 1850;
+        g.level += 1;
+    }
+
+    const float scale = s.hiveSessionScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##hivesession", s.hiveSessionAnchor, s.hiveSessionMargin, s.hiveSessionHotbarY,
+                               s.hiveSessionX, s.hiveSessionY, scale, true, edit, s.hiveSessionBgAlpha)) { HudKit::End(); return; }
+    const ImVec4 dim(1.f, 1.f, 1.f, 0.6f), white(1.f, 1.f, 1.f, 1.f);
+    const ImVec4 up(0.35f, 0.90f, 0.40f, 1.f);
+    ImGui::TextColored(Accent(), "SESSION");
+    ImGui::SameLine(0.f, 6.f * scale);
+    ImGui::TextColored(dim, "%s", Hive::GameAt(game).name);
+    if (!demo && HiveStatus(cur, name, game)) { HudKit::End(); return; }
+    const Hive::GameStats& c = cur.games[game];
+    const Hive::GameStats& b0 = base.games[game];
+    auto delta = [](long long now, long long then) { return now >= 0 && then >= 0 ? now - then : (now >= 0 ? now : 0); };
+    const long long played = delta(c.played, b0.present ? b0.played : 0);
+    const long long wins   = delta(c.victories, b0.present ? b0.victories : 0);
+    const long long kills  = delta(c.kills, b0.present ? b0.kills : 0);
+    const long long deaths = delta(c.deaths, b0.present ? b0.deaths : 0);
+    const long long xp     = delta(c.xp, b0.present ? b0.xp : 0);
+    const float col = ImGui::CalcTextSize("Victoires").x + ImGui::GetCursorPosX() + 10.f * scale;
+    if (played <= 0 && wins <= 0 && kills <= 0) {
+        ImGui::TextColored(dim, "Aucune partie terminée pour l'instant");
+        ImGui::TextColored(dim, "(mis à jour en fin de partie)");
+        HudKit::End();
+        return;
+    }
+    HiveRow("Parties", col, white, "%lld", played);
+    if (c.victories >= 0) HiveRow("Victoires", col, wins > 0 ? up : white, "+%lld  (%lld défaites)", wins, std::max(0LL, played - wins));
+    if (c.kills >= 0) {
+        const float kd = deaths > 0 ? (float)kills / deaths : (float)kills;
+        if (c.deaths >= 0) HiveRow("Kills", col, RatioColor(kd), "+%lld  /  %lld morts  (K/D %.2f)", kills, deaths, kd);
+        else               HiveRow("Kills", col, white, "+%lld", kills);
+    }
+    if (s.hiveSessionXp && xp > 0) {
+        char a[32];
+        const int lv = c.level - (b0.present ? b0.level : 1);
+        if (lv > 0) HiveRow("XP", col, up, "+%s  (+%d niveau%s)", Thousands(xp, a, sizeof(a)), lv, lv > 1 ? "x" : "");
+        else        HiveRow("XP", col, up, "+%s", Thousands(xp, a, sizeof(a)));
     }
     HudKit::End();
 }
