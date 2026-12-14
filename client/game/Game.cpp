@@ -331,6 +331,18 @@ namespace {
         if (!base) base = reinterpret_cast<uintptr_t>(GetModuleHandleW(L"Minecraft.Windows.exe"));
         return base;
     }
+    // Taille de l'image du jeu (SizeOfImage) : borne pour valider les pointeurs de fonction.
+    // L'exe 1.26.70 depasse 256 Mo : une borne fixe a 0x10000000 rejetait des fonctions valides.
+    uintptr_t ModuleSize() {
+        static uintptr_t size = 0;
+        if (!size) {
+            const uintptr_t base = ModuleBase();
+            const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+            const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+            size = nt->OptionalHeader.SizeOfImage;
+        }
+        return size;
+    }
 
     // ---- Resolution stable du LocalPlayer via ClientInstance (methode Latite) --------
     // Offsets de la marche (v26.63, d'apres le SDK Latite ; a reverifier a chaque MAJ).
@@ -957,13 +969,22 @@ bool Game::SetMoveSprint(bool on) {
 }
 
 // BlockSource de la dimension du joueur.
-// 1.26.70+ : lue directement sur le LocalPlayer (shared_ptr<BlockSource> a actor_region) ;
+// 1.26.70+ : lue sur le LocalPlayer (region_holder/holder_region, sinon actor_region) ;
 // l'index vtable ClientInstance::getRegion() n'existe plus (le slot 0x1D renvoie un bool).
 // actor_region = 0 dans offsets.ini -> ancienne methode par la vtable du ClientInstance.
 static void* GetBlockSource() {
     const Offsets& o = Config::GetOffsets();
+    const uintptr_t lp = reinterpret_cast<uintptr_t>(Game::LocalPlayer());
+    // 1.26.70 : BlockSource principale de la dimension = [[LocalPlayer+0x1F8]+0x100].
+    // (LocalPlayer+0x6D0 est la BlockSource de la VUE du joueur : sur le client elle ne
+    //  trouve aucun chunk -> getBlock renvoie toujours l'air -> carte vide.)
+    if (lp && o.regionHolder > 0 && o.holderRegion > 0) {
+        uintptr_t holder = 0, bs = 0;
+        if (SafeReadPtr(lp + o.regionHolder, holder) && holder &&
+            SafeReadPtr(holder + o.holderRegion, bs) && bs)
+            return reinterpret_cast<void*>(bs);
+    }
     if (o.actorRegion > 0) {
-        const uintptr_t lp = reinterpret_cast<uintptr_t>(Game::LocalPlayer());
         uintptr_t bs = 0;
         if (!lp || !SafeReadPtr(lp + o.actorRegion, bs)) return nullptr;
         return reinterpret_cast<void*>(bs);
@@ -984,12 +1005,12 @@ static void* BsGetBlock(void* bs, int idx, int x, int y, int z) {
     static void* s_bs = nullptr; static void* s_fn = nullptr;
     if (bs != s_bs) {
         s_bs = bs; s_fn = nullptr;
-        const uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+        const uintptr_t base = ModuleBase();
         if (MemReadable(bs, 8)) {
             void** vt = *reinterpret_cast<void***>(bs);
             if (MemReadable(vt + idx, 8)) {
                 const uintptr_t fa = reinterpret_cast<uintptr_t>(vt[idx]);
-                if (fa >= base && fa <= base + 0x10000000ull) s_fn = vt[idx];
+                if (fa >= base && fa < base + ModuleSize()) s_fn = vt[idx];
             }
         }
     }
@@ -1582,12 +1603,12 @@ static bool IsSafeGetter(const uint8_t* fn) {
 // Appelle un flag booleen (virtuelle, getter sur) de l'entite. def si impossible.
 static bool CallFlag(void* actor, int idx, bool def) {
     if (idx < 0) return def;
-    const uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    const uintptr_t base = ModuleBase();
     __try {
         void** vt = *reinterpret_cast<void***>(actor);
         const uint8_t* fn = reinterpret_cast<const uint8_t*>(vt[idx]);
         const uintptr_t a = reinterpret_cast<uintptr_t>(fn);
-        if (!fn || a < base || a > base + 0x10000000ull || !IsSafeGetter(fn)) return def;
+        if (!fn || a < base || a >= base + ModuleSize() || !IsSafeGetter(fn)) return def;
         return reinterpret_cast<uint32_t (__fastcall*)(void*)>(fn)(actor) != 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return def; }
 }

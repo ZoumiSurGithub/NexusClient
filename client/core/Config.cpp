@@ -185,6 +185,8 @@ void Config::LoadOffsets() {
     o.clientRegionVtIdx    = ReadInt(f.c_str(), L"entities", L"client_region_vtidx", 0x1D);
     o.bsGetBlockVtIdx      = ReadInt(f.c_str(), L"entities", L"bs_getblock_vtidx", 0x2);
     o.actorRegion          = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"minimap", L"actor_region", 0x6D0));
+    o.regionHolder         = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"minimap", L"region_holder", 0x1F8));
+    o.holderRegion         = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"minimap", L"holder_region", 0x100));
     o.blockLegacyPtr       = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"minimap", L"block_legacy_ptr", 0x68));
     o.blockLegacyName      = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"minimap", L"blocklegacy_name", 0x98));
     o.vtIsPlayer           = ReadInt(f.c_str(), L"entities", L"vt_isplayer", 170);
