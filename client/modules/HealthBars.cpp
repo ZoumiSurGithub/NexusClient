@@ -1,5 +1,6 @@
 #include "HealthBars.h"
 #include "core/Config.h"
+#include "modules/Network.h"
 #include "core/SigScan.h"
 #include "core/Logger.h"
 #include "game/Game.h"
@@ -218,6 +219,8 @@ const char* HealthBars::MissingText() { return g_missing; }
 void HealthBars::Render() {
     const Settings& s = Config::GetSettings();
     if (!s.healthEnabled) return;
+    // Solo uniquement : les barres passent a travers les murs, donc jamais sur un serveur.
+    if (!Network::SoloFeaturesAllowed()) { g_smooth.clear(); return; }
 
     float view[16], proj[16];
     if (!Game::GetRawMatrices(view, proj)) return;

@@ -2,6 +2,7 @@
 #include "ArmorEcs.h"
 #include "ItemRender.h"
 #include "core/Config.h"
+#include "modules/Network.h"
 #include "core/SigScan.h"
 #include "core/Logger.h"
 #include <windows.h>
@@ -91,7 +92,8 @@ namespace {
         // CeilingKind lit ~9 colonnes (coûteux) : on ne le recalcule qu'a ~5 Hz (200 ms). Le mode
         // a de toute facon une hysteresis de 1,5 s, donc inutile de le tester a chaque tick.
         static bool s_rawCeil = false, s_ceilInit = false; static uint64_t s_ceilAt = 0; static int s_ceilX = 0, s_ceilZ = 0;
-        const bool cavesOn = Config::GetSettings().minimapCaves;
+        // Vue des grottes : solo uniquement (montre ce qui est cache sous terre).
+        const bool cavesOn = Config::GetSettings().minimapCaves && Network::SoloFeaturesAllowed();
         if (cavesOn && (!s_ceilInit || now - s_ceilAt >= 200 || exi != s_ceilX || ezi != s_ceilZ)) {
             s_rawCeil = (CeilingKind(exi, pyi, ezi) == 2);
             s_ceilAt = now; s_ceilX = exi; s_ceilZ = ezi; s_ceilInit = true;

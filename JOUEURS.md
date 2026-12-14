@@ -35,7 +35,7 @@ Après une mise à jour de **Minecraft**, certaines fonctions (armure, barres de
 
 ## Sur les serveurs
 
-Nexus n'ajoute pas d'avantage injuste (les barres de vie ne s'affichent pas à travers les murs), mais certains serveurs interdisent **tout** client modifié. Respecte les règles des serveurs sur lesquels tu joues.
+Nexus n'ajoute pas d'avantage injuste en multijoueur : les barres de vie, les mobs et joueurs de la mini-carte et la vue des grottes ne marchent qu'en **solo** et se coupent automatiquement dès que tu rejoins un serveur, un Realm ou le monde d'un ami. Mais certains serveurs interdisent **tout** client modifié. Respecte les règles des serveurs sur lesquels tu joues.
 
 ## Désinstaller
 

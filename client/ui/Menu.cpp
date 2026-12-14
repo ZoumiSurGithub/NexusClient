@@ -319,6 +319,19 @@ namespace {
         ImGui::SetNextItemWidth(-FLT_MIN);
     }
 
+    // Note sous une fonction "solo uniquement" : explication + etat actuel (bloque ou actif).
+    void SoloOnlyNote(const char* text) {
+        const bool allowed = Network::SoloFeaturesAllowed();
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 180, 60, 255));
+        ImGui::TextUnformatted(text);
+        ImGui::PopStyleColor();
+        if (allowed) ImGui::TextColored(ImVec4(0.45f, 0.85f, 0.45f, 1.f), "Actif (monde solo).");
+        else         ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.40f, 1.f), "Bloqué : %s.", Network::SoloFeaturesReason());
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy({ 0.f, 3.f });
+    }
+
     void RowToggle(const char* label, bool* v) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(label);
@@ -618,13 +631,7 @@ namespace {
             if (ok) snprintf(desc, sizeof(desc), "Barre de vie au-dessus des entités proches.");
             else    snprintf(desc, sizeof(desc), "Manque dans offsets.ini [entities] : %s", HealthBars::MissingText());
             if (BeginCard("##health", "Barres de vie", desc, &s.healthEnabled, ok, true, false, 2)) {
-                // Avertissement anticheat (visible, couleur ambre).
-                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 180, 60, 255));
-                ImGui::PushTextWrapPos(0.f);
-                ImGui::TextUnformatted("/!\\ Peut être considéré comme un cheat : la plupart des serveurs l'interdisent. À utiliser en solo ou sur un serveur qui l'autorise.");
-                ImGui::PopTextWrapPos();
-                ImGui::PopStyleColor();
-                ImGui::Dummy({ 0.f, 3.f });
+                SoloOnlyNote("Solo uniquement : les barres sont coupées automatiquement dès que tu es sur un serveur.");
                 ImGui::TextDisabled("Afficher pour");
                 RowToggle("Animaux (vaches, cochons, loups...)", &s.hpAnimals);
                 RowToggle("Monstres (zombies, squelettes...)", &s.hpMonsters);
@@ -735,7 +742,7 @@ namespace {
         EndCard();
 
         if (BeginCard("##minimap", "Mini-map",
-                      "Carte des environs avec les vraies couleurs des blocs, mobs et joueurs.",
+                      "Carte des environs avec les vraies couleurs des blocs (mobs, joueurs et grottes en solo uniquement).",
                       &s.minimapEnabled, true, true, false, 2)) {
             PosControls("minimap", s.minimapAnchor, s.minimapMargin, s.minimapHotbarY, &s.minimapScale, 0.6f, 2.0f, &s.minimapBgAlpha);
             RowLabel("Taille");  ImGui::SliderFloat("##mmsize", &s.minimapSize, 110.f, 260.f, "%.0f px");
@@ -748,6 +755,7 @@ namespace {
             RowLabel("Orientation"); if (Segmented("mmori", &ori, oris, 2)) s.minimapRotate = (ori == 0);
             RowToggle("Coordonnées (X: Y: Z:)", &s.minimapCoords);
             RowToggle("Grottes (vue en coupe sous terre)", &s.minimapCaves);
+            SoloOnlyNote("Grottes, mobs et joueurs : solo uniquement, coupés automatiquement sur un serveur (le terrain reste).");
 
             // Entités affichées : un seul menu déroulant (joueurs / monstres / animaux).
             RowLabel("Entités");

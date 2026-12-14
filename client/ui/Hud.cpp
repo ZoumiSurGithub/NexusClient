@@ -1,6 +1,7 @@
 #include "Ui.h"
 #include "Credits.h"
 #include "core/Config.h"
+#include "modules/Network.h"
 #include "game/Game.h"
 #include "game/IconCache.h"
 #include "game/ItemRender.h"
@@ -1043,7 +1044,8 @@ void Hud::RenderMinimap(bool edit) {
         }
 
         // --- Entites (mobs / joueurs) ---
-        if (s.minimapEntities) {
+        // Mobs / joueurs sur la carte (effet radar) : solo uniquement.
+        if (s.minimapEntities && Network::SoloFeaturesAllowed()) {
             // La RESOLUTION (categorie via vtable + lecture du type + filtres) est COUTEUSE : on
             // ne la fait qu'a ~20 Hz et on met en cache la liste a dessiner. Le rendu (chaque
             // frame) ne fait que positionner les marqueurs avec le centre courant -> bien moins
