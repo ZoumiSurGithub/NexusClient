@@ -305,6 +305,93 @@ struct Settings {
     bool  discordShowPing = true;     // afficher la latence (ms)
     bool  discordShowMotd = true;     // MOTD du serveur au survol de l'image
 
+    // Coordonnees (X/Y/Z + direction regardee ; affichage de TA position, comme l'option du jeu)
+    bool  coordsEnabled = false;
+    float coordsX = 10.f, coordsY = 60.f;
+    int   coordsAnchor = 1;          // 1 = haut-gauche (sous le FPS)
+    float coordsMargin = 0.f;
+    float coordsHotbarY = 40.f;
+    float coordsScale = 1.f;
+    float coordsBgAlpha = 1.0f;
+    bool  coordsShowDir = true;      // N / NE / E ... + cap en degres
+    bool  coordsShowChunk = false;   // chunk (x>>4, z>>4) et position dans le chunk
+    bool  coordsShowNether = false;  // coordonnees equivalentes de l'autre dimension (/8 ou x8)
+
+    // Touches (keystrokes) : touches de deplacement, saut et clics enfonces
+    bool  keysEnabled = false;
+    float keysX = 10.f, keysY = 300.f;
+    int   keysAnchor = 4;            // 4 = bas-gauche
+    float keysMargin = 10.f;
+    float keysHotbarY = 10.f;
+    float keysScale = 1.f;
+    float keysBgAlpha = 1.0f;
+    bool  keysShowMouse = true;      // clics gauche / droit
+    bool  keysShowSpace = true;      // barre d'espace
+    bool  keysShowCps = true;        // CPS dans les touches de souris
+
+    // Horloge (heure reelle + duree de la session en jeu)
+    bool  clockEnabled = false;
+    float clockX = 10.f, clockY = 10.f;
+    int   clockAnchor = 3;           // 3 = haut-droite
+    float clockMargin = 0.f;
+    float clockHotbarY = 40.f;
+    float clockScale = 1.f;
+    float clockBgAlpha = 1.0f;
+    bool  clock24h = true;
+    bool  clockSeconds = false;
+    bool  clockSession = true;       // duree depuis l'arrivee dans le monde
+
+    // Vitesse (blocs par seconde, calculee a partir de ta position)
+    bool  speedEnabled = false;
+    float speedX = 10.f, speedY = 200.f;
+    int   speedAnchor = 7;           // 7 = a gauche de la hotbar
+    float speedMargin = -8.f;
+    float speedHotbarY = 10.f;
+    float speedScale = 1.f;
+    float speedBgAlpha = 1.0f;
+    bool  speedVertical = false;     // compter aussi les deplacements verticaux (chute, elytres)
+
+    // Points de repere (positions enregistrees par le joueur, fichier waypoints.txt)
+    bool  waypointsEnabled = false;
+    int   waypointKey = 0x75;        // VK_F6 : enregistrer la position actuelle
+    bool  waypointDeath = true;      // enregistre automatiquement le point de mort
+    int   waypointSelected = -1;     // -1 = le plus proche, sinon index dans la liste du monde
+    float waypointX = 10.f, waypointY = 10.f;
+    int   waypointAnchor = 2;        // 2 = haut-centre (sous la boussole)
+    float waypointMargin = 0.f;
+    float waypointHotbarY = 64.f;
+    float waypointScale = 1.f;
+    float waypointBgAlpha = 1.0f;
+
+    // Temps de recharge des objets (perle, charge de vent, corne, chorus, lances...)
+    bool  cooldownEnabled = false;
+    float cooldownX = 10.f, cooldownY = 300.f;
+    int   cooldownAnchor = 8;        // 8 = a droite de la hotbar
+    float cooldownMargin = 8.f;
+    float cooldownHotbarY = 10.f;
+    float cooldownScale = 1.f;
+    float cooldownBgAlpha = 1.0f;
+    bool  cooldownBar = true;        // barre de progression
+    bool  cooldownCount = true;      // nombre restant dans l'inventaire (perles...)
+    bool  cooldownReady = false;     // afficher « Pret » quand l'objet en main est disponible
+
+    // Infos serveur (adresse, ping, joueurs connectes)
+    bool  serverInfoEnabled = false;
+    float serverInfoX = 10.f, serverInfoY = 100.f;
+    int   serverInfoAnchor = 1;
+    float serverInfoMargin = 0.f;
+    float serverInfoHotbarY = 80.f;
+    float serverInfoScale = 1.f;
+    float serverInfoBgAlpha = 1.0f;
+    bool  serverInfoAddress = true;
+    bool  serverInfoPing = true;
+    bool  serverInfoPlayers = true;
+
+    // Alerte de durabilite : notification quand une piece passe sous le seuil
+    bool  duraAlertEnabled = false;
+    int   duraAlertPct = 10;         // %
+    bool  duraAlertHeld = true;      // surveiller aussi l'objet en main
+
     // Mode demo : affiche de fausses valeurs (utile tant que les offsets ne sont pas configures)
     bool  demoMode = false;
 };

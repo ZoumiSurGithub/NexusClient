@@ -38,6 +38,15 @@ namespace Hud {
     void RenderMinimap(bool editMode);    // mini-map : terrain en relief + chunks + entites
     void RenderWelcome();                 // message d'accueil (toast) a l'arrivee dans un monde/serveur
     void RenderScreenshotToast();         // flash + confirmation apres une capture d'ecran
+    // Modules vanilla (HudExtra.cpp)
+    void RenderCoords(bool editMode);     // X Y Z + direction
+    void RenderKeystrokes(bool editMode); // touches de deplacement, saut et clics
+    void RenderClock(bool editMode);      // heure reelle + duree de session
+    void RenderSpeed(bool editMode);      // vitesse en blocs/s
+    void RenderWaypoint(bool editMode);   // distance + fleche vers le point de repere
+    void RenderNotifications();           // repere enregistre, alerte de durabilite
+    void RenderCooldowns(bool editMode);  // secondes restantes des objets en recharge
+    void RenderServerInfo(bool editMode); // adresse, ping, joueurs du serveur
     bool IsDragging();        // un element du HUD est en train d'etre deplace (menu ouvert)
     void ResetDrag();
 }
