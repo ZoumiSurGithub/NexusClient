@@ -117,6 +117,7 @@ add_library(Nexus SHARED
     client/modules/Screenshot.cpp
     client/modules/Waypoints.cpp
     client/modules/Cooldowns.cpp
+    client/modules/Hive.cpp
     client/modules/Session.cpp
     client/modules/FpsBoost.cpp
     client/ui/Hud.cpp
@@ -124,7 +125,7 @@ add_library(Nexus SHARED
     client/ui/Menu.cpp
     client/ui/DetachedMenu.cpp)
 target_include_directories(Nexus PRIVATE client third_party ${CMAKE_BINARY_DIR}/generated)
-target_link_libraries(Nexus PRIVATE imgui minhook d3d11 d3d12 dxgi ws2_32 shell32 ole32 windowscodecs)
+target_link_libraries(Nexus PRIVATE imgui minhook d3d11 d3d12 dxgi ws2_32 shell32 ole32 windowscodecs winhttp)
 target_compile_definitions(Nexus PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
 # /EHa : __try/__except autour des lectures memoire.
 # On garde /W4 mais on tait trois categories benignes et tres frequentes dans du code qui
