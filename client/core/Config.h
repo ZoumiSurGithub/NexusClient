@@ -99,7 +99,8 @@ struct Offsets {
     ptrdiff_t actorAABB           = 0x248;        // Actor -> AABBShapeComponent* (min Vec3 +0x0, max Vec3 +0xC) ; 0 = desactive
     ptrdiff_t actorNameTag        = 0x19E8;       // Actor -> std::string nametag distant (pseudo+codes) ; 0 = desactive
     // Occlusion (raycast de blocs, indices vtable) :
-    int clientRegionVtIdx = 0x1D;                 // ClientInstance::getRegion() -> BlockSource*
+    int clientRegionVtIdx = 0x1D;                 // ClientInstance::getRegion() -> BlockSource* (avant 1.26.70)
+    ptrdiff_t actorRegion = 0x6D0;                // LocalPlayer -> BlockSource* (shared_ptr) ; 0 = utiliser clientRegionVtIdx
     int bsGetBlockVtIdx   = 0x2;                  // BlockSource::getBlock(BlockPos const&) -> Block*
     // Mini-map : vraies couleurs des blocs via le NOM du bloc. -1 = inactif -> relief.
     ptrdiff_t blockLegacyPtr  = 0x68;             // Block -> BlockLegacy* (confirme sur la version actuelle)
