@@ -17,6 +17,8 @@
 #include <mutex>
 #include <unordered_map>
 
+static int CeilingKind(int x, int py, int z);   // 0 ciel, 1 arbre, 2 plafond solide (grotte) -- defini plus bas
+
 // Toutes les lectures et appels de fonctions du jeu passent par des wrappers
 // __try/__except : si un offset est faux, on obtient "pas de donnees" au lieu
 // d'un crash du jeu. (Ces fonctions ne doivent contenir aucun objet C++.)
@@ -83,6 +85,36 @@ namespace {
         int yTop = (int)floorf(py) + 20; if (yTop > 320) yTop = 320;   // fenetre resserree -> moins de lecture d'air
         int yBot = (int)floorf(py) - 24; if (yBot < -64) yBot = -64;
 
+        // Sous terre ? On regarde ce qu'il y a AU-DESSUS du joueur : un plafond rocheux (pierre/
+        // terre) = grotte -> vue en coupe ; du feuillage (arbre) ou le ciel = surface.
+        const int pyi = (int)floorf(py);
+        // CeilingKind lit ~9 colonnes (coûteux) : on ne le recalcule qu'a ~5 Hz (200 ms). Le mode
+        // a de toute facon une hysteresis de 1,5 s, donc inutile de le tester a chaque tick.
+        static bool s_rawCeil = false, s_ceilInit = false; static uint64_t s_ceilAt = 0; static int s_ceilX = 0, s_ceilZ = 0;
+        const bool cavesOn = Config::GetSettings().minimapCaves;
+        if (cavesOn && (!s_ceilInit || now - s_ceilAt >= 200 || exi != s_ceilX || ezi != s_ceilZ)) {
+            s_rawCeil = (CeilingKind(exi, pyi, ezi) == 2);
+            s_ceilAt = now; s_ceilX = exi; s_ceilZ = ezi; s_ceilInit = true;
+        }
+        const bool raw = cavesOn && s_rawCeil;
+        // HYSTERESIS : dans une grande grotte le plafond est rocheux par endroits et ouvert
+        // ailleurs -> l'etat brut oscillerait a chaque tick et viderait la carte en boucle.
+        // On ne bascule (et ne vide le cache) que si le nouvel etat tient >= 1500 ms.
+        static bool g_under = false, g_underCand = false; static uint64_t g_underSince = 0;
+        if (raw != g_underCand) { g_underCand = raw; g_underSince = now; }
+        if (g_underCand != g_under && now - g_underSince >= 1500) {
+            g_under = g_underCand;
+            { std::lock_guard<std::mutex> lk(g_mmMx); g_mmH.clear(); g_mmC.clear(); g_mmFail.clear(); g_mmT.clear(); g_mmVer.fetch_add(1, std::memory_order_release); }
+        }
+        const bool underground = g_under;
+
+        // Y de reference pour la vue en coupe (grotte), STABILISE : la position Y tremble (jitter
+        // serveur) et ferait basculer la coupe entre deux niveaux -> "animation" genante. On ne
+        // change de niveau que si on monte/descend d'au moins 2 blocs.
+        static int g_caveY = 0; static bool g_caveYInit = false;
+        if (!g_caveYInit || abs(pyi - g_caveY) >= 2) { g_caveY = pyi; g_caveYInit = true; }
+        const int caveY = g_caveY;
+
         // Purge des cases devenues lointaines (au lieu d'un reset total : evite le "rollback"
         // visuel quand on se deplace et que le cache grossit).
         {
@@ -100,10 +132,11 @@ namespace {
         }
 
         // Deux budgets : (1) cases NEUVES (jamais echantillonnees) ; (2) cases PERIMEES a
-        // rafraichir. Le rafraichissement periodique capte les blocs casses/poses.
+        // rafraichir. Le rafraichissement periodique capte les blocs casses/poses et suit les
+        // grottes qui changent. Les grottes se rafraichissent plus vite (elles evoluent + souvent).
         int budget  = 64;                               // colonnes neuves / tick
         int rbudget = 40;                               // colonnes rafraichies / tick
-        const uint64_t refreshMs = 900;                 // age avant re-echantillonnage
+        const uint64_t refreshMs = underground ? 500 : 900;   // age avant re-echantillonnage
         for (int r = 0; r <= R && (budget > 0 || rbudget > 0); ++r) {
             for (int dz = -r; dz <= r && (budget > 0 || rbudget > 0); ++dz) {
                 for (int dx = -r; dx <= r; ++dx) {
@@ -126,7 +159,9 @@ namespace {
                     else continue;                                   // a jour -> rien a faire
 
                     int h; uint32_t col = 0;
-                    const bool ok = Game::SurfaceColumn(exi + dx, ezi + dz, yTop, yBot, h, col);
+                    const bool ok = underground
+                        ? Game::CaveColumn(exi + dx, ezi + dz, caveY, h, col)
+                        : Game::SurfaceColumn(exi + dx, ezi + dz, yTop, yBot, h, col);
                     { std::lock_guard<std::mutex> lk(g_mmMx);
                       if (ok) {
                           // On ne modifie une case QUE si sa couleur change de facon PERCEPTIBLE
@@ -1102,6 +1137,16 @@ static bool BlockNameOf(void* blk, char* out, int outN) {
     return SafeReadStdString(reinterpret_cast<void*>(blp), o.blockLegacyName, out, outN);
 }
 
+// true si le bloc est du feuillage / bois / vegetation (surface) et non un bloc de terrain plein.
+static bool IsFoliageName(const char* n) {
+    return std::strstr(n, "leaf") || std::strstr(n, "leave") || std::strstr(n, "log") ||
+           std::strstr(n, "wood")  || std::strstr(n, "vine")  || std::strstr(n, "bamboo") ||
+           std::strstr(n, "foliage")|| std::strstr(n, "stem") || std::strstr(n, "mushroom") ||
+           std::strstr(n, "grass")  || std::strstr(n, "flower")|| std::strstr(n, "sapling") ||
+           std::strstr(n, "fern")   || std::strstr(n, "azalea")|| std::strstr(n, "blossom") ||
+           std::strstr(n, "snow");
+}
+
 // true = bloc "decoratif" fin pose sur le sol (fleur, herbe haute, cactus, culture...) : pour
 // la couleur de carte on regarde le bloc de terrain EN DESSOUS plutot que celui-ci.
 // On exclut explicitement les blocs de terrain qui contiennent un mot-piege (grass_block...).
@@ -1148,6 +1193,43 @@ static void BlockClassify(void* blk, uint32_t& outColor, bool& outDeco, bool& ou
     outColor = inf.color; outDeco = inf.deco; outOk = true;
 }
 
+static uint32_t BlockColorOf(void* blk) {
+    uint32_t c; bool d, ok; BlockClassify(blk, c, d, ok); return c;
+}
+
+// Classe ce qu'il y a au-dessus du joueur : 0 = ciel (rien), 1 = arbre (feuillage/bois),
+// 2 = plafond solide (roche/terre -> vraie grotte). Sert a ne PAS passer en vue grotte
+// quand on est seulement sous la canopee d'une foret.
+static int CeilingKind(int x, int py, int z) {
+    void* bs = GetBlockSource();
+    if (!bs) return 0;
+    const int gb = Config::GetOffsets().bsGetBlockVtIdx;
+    static void* s_air = nullptr; static void* s_airBs = nullptr;
+    // On echantillonne le plafond sur un 3x3 autour du joueur (robuste aux puits/ravins :
+    // meme si la colonne du joueur est ouverte, les voisines voient la roche au-dessus).
+    void* ceils[9]; int nc = 0;
+    __try {
+        if (s_airBs != bs) { s_air = BsGetBlock(bs, gb, x, 330, z); s_airBs = bs; }
+        if (!s_air) return 0;
+        for (int dz = -1; dz <= 1; ++dz) for (int dx = -1; dx <= 1; ++dx) {
+            void* ceil = nullptr;
+            for (int y = py + 2; y <= py + 50; ++y) { void* b = BsGetBlock(bs, gb, x + dx, y, z + dz); if (b && b != s_air) { ceil = b; break; } }
+            ceils[nc++] = ceil;                            // nullptr = ciel sur cette colonne
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+
+    int solid = 0, foliage = 0;                            // classifie hors SEH (BlockNameOf a sa propre garde)
+    for (int i = 0; i < nc; ++i) {
+        if (!ceils[i]) continue;                           // ciel
+        char nm[80];
+        if (!BlockNameOf(ceils[i], nm, sizeof(nm))) continue;
+        if (IsFoliageName(nm)) ++foliage; else ++solid;
+    }
+    if (solid >= 6) return 2;                              // majorite rocheuse au-dessus -> grotte
+    if (foliage >= 3) return 1;                            // surtout du feuillage -> arbre (surface)
+    return 0;                                              // ciel / peu couvert -> surface
+}
+
 // Comme SurfaceHeight, mais renvoie aussi la couleur de carte du bloc de surface (0 = relief).
 bool Game::SurfaceColumn(int x, int z, int yTop, int yBottom, int& outY, uint32_t& outColor) {
     outColor = 0;
@@ -1183,6 +1265,48 @@ bool Game::SurfaceColumn(int x, int z, int yTop, int yBottom, int& outY, uint32_
     }
     outY = candY[pick];
     outColor = pickCol;
+    return true;
+}
+
+// Assombrit une couleur ImU32 (0xFFBBGGRR) par un facteur.
+static uint32_t DimColor(uint32_t c, float f) {
+    unsigned r = (unsigned)((c & 0xFF) * f), g = (unsigned)(((c >> 8) & 0xFF) * f), b = (unsigned)(((c >> 16) & 0xFF) * f);
+    if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
+    return 0xFF000000u | (b << 16) | (g << 8) | r;
+}
+
+// Vue en coupe pour les grottes : a la hauteur du joueur, on classe chaque colonne en mur
+// (bloc plein -> couleur vive) ou ouvert (tunnel -> couleur du sol en dessous, assombrie).
+bool Game::CaveColumn(int x, int z, int playerY, int& outY, uint32_t& outColor) {
+    outColor = 0; outY = playerY;
+    void* bs = GetBlockSource();
+    if (!bs) return false;
+    const Offsets& o = Config::GetOffsets();
+    const int gb = o.bsGetBlockVtIdx;
+
+    static void* s_air = nullptr; static void* s_airBs = nullptr;
+    void* wallBlk = nullptr; void* floorBlk = nullptr; bool isWall = false; bool ok = true;
+    __try {
+        if (s_airBs != bs) { s_air = BsGetBlock(bs, gb, x, 330, z); s_airBs = bs; }
+        if (!s_air) ok = false;
+        else {
+            void* at = BsGetBlock(bs, gb, x, playerY, z);
+            void* above = BsGetBlock(bs, gb, x, playerY + 1, z);
+            if ((at && at != s_air) || (above && above != s_air)) { isWall = true; wallBlk = (at && at != s_air) ? at : above; }
+            else { for (int y = playerY - 1; y >= playerY - 16; --y) { void* bk = BsGetBlock(bs, gb, x, y, z); if (bk && bk != s_air) { floorBlk = bk; break; } } }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    if (!ok) return false;
+
+    if (isWall) {
+        uint32_t cc = BlockColorOf(wallBlk);
+        outColor = cc ? cc : (0xFF000000u | (128u << 16) | (120u << 8) | 120u);   // gris si nom inconnu
+    } else if (floorBlk) {
+        uint32_t cc = BlockColorOf(floorBlk);
+        outColor = DimColor(cc ? cc : (0xFF000000u | (100u << 16) | (96u << 8) | 92u), 0.5f);  // sol assombri
+    } else {
+        outColor = 0xFF000000u | (20u << 16) | (18u << 8) | 16u;   // vide profond (presque noir)
+    }
     return true;
 }
 

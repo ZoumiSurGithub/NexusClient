@@ -104,6 +104,7 @@ add_library(Nexus SHARED
     client/game/IconCache.cpp
     client/game/StbImage.cpp
     client/modules/AutoSprint.cpp
+    client/modules/HealthBars.cpp
     client/modules/Stats.cpp
     client/modules/Zoom.cpp
     client/modules/OwnNametag.cpp
