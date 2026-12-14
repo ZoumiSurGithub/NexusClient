@@ -31,9 +31,9 @@ namespace Network {
     std::string DebugText();       // pour le panneau Diagnostic
 
     // Fonctions "solo uniquement" (barres de vie, entites et grottes de la mini-carte) :
-    // true SEULEMENT si on est sur un monde local et qu'aucun trafic vers un serveur distant
-    // n'a ete vu recemment. Ferme par defaut : hooks reseau absents, monde local non detecte,
-    // trafic distant (serveur, Realm, monde d'un ami, LAN) -> false.
+    // true SEULEMENT si aucun trafic vers un serveur distant n'a ete vu depuis 15 s (et que les
+    // hooks observent depuis au moins 15 s). Ferme par defaut : hooks reseau absents, trafic
+    // distant (serveur, Realm, monde d'un ami, LAN) ou observation trop courte -> false.
     bool SoloFeaturesAllowed();
     const char* SoloFeaturesReason();   // pourquoi c'est bloque (texte court pour le menu), "" si autorise
 }
