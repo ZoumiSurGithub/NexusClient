@@ -25,6 +25,7 @@
 #include "modules/DiscordRPC.h"
 #include "modules/Network.h"
 #include "modules/Screenshot.h"
+#include "modules/Hive.h"
 #include <windows.h>
 #include <shellapi.h>   // apres windows.h (ShellExecuteW)
 #include <imgui.h>
@@ -736,6 +737,126 @@ namespace {
         ImGui::TextDisabled("Caché en solo.");
     }
 
+    // ---- The Hive -----------------------------------------------------------------
+    // Pseudo + jeu, partages par les deux panneaux (stats et session).
+    void HiveCommon(Settings& s) {
+        RowLabel("Pseudo");
+        const std::string detected = s.hiveName.empty() ? Hive::MyName() : std::string();
+        ImGui::InputTextWithHint("##hivename", detected.empty() ? "Pseudo Xbox" : detected.c_str(), &s.hiveName);
+        if (s.hiveName.empty())
+            ImGui::TextDisabled(detected.empty() ? "Vide : ton pseudo sera lu en jeu (ou tape-le ici)."
+                                                 : "Vide : pseudo détecté en jeu utilisé.");
+        RowLabel("Jeu");
+        s.hiveGame = std::clamp(s.hiveGame, 0, Hive::GameCount() - 1);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##hivegame", Hive::GameAt(s.hiveGame).name)) {
+            for (int i = 0; i < Hive::GameCount(); ++i)
+                if (ImGui::Selectable(Hive::GameAt(i).name, i == s.hiveGame)) s.hiveGame = i;
+            ImGui::EndCombo();
+        }
+        RowToggle("Seulement sur The Hive", &s.hiveOnlyOnHive);
+    }
+
+    // "il y a 42 s" / "il y a 3 min"
+    void HiveAge(const Hive::Player& p) {
+        if (p.state != Hive::State::Ok || !p.fetchedAt) return;
+        const unsigned long long sec = (GetTickCount64() - p.fetchedAt) / 1000;
+        if (sec < 60) ImGui::TextDisabled("Mis à jour il y a %llu s", sec);
+        else          ImGui::TextDisabled("Mis à jour il y a %llu min", sec / 60);
+    }
+
+    void BodyHiveStats(Settings& s) {
+        HiveCommon(s);
+        ImGui::Dummy({ 0.f, 2.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 2.f });
+        PosControls("hivestats", s.hiveStatsAnchor, s.hiveStatsMargin, s.hiveStatsHotbarY, &s.hiveStatsScale, 0.6f, 3.0f, &s.hiveStatsBgAlpha);
+        RowToggle("Niveau", &s.hiveShowLevel);
+        RowToggle("Victoires et taux", &s.hiveShowWins);
+        RowToggle("K/D (kills / morts)", &s.hiveShowKd);
+        RowToggle("FKDR (BedWars, Treasure Wars)", &s.hiveShowFkdr);
+        RowToggle("Parties jouées", &s.hiveShowPlayed);
+        RowToggle("Stat du jeu (lits, drapeaux...)", &s.hiveShowExtra);
+        const std::string name = Hive::MyName();
+        if (!name.empty()) {
+            const Hive::Player p = Hive::Get(name, 0);
+            HiveAge(p);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Actualiser")) Hive::Refresh(name);
+        }
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Chiffres de l'API publique de The Hive (les mêmes que sur leur site), "
+                            "mis à jour par The Hive à la fin de chaque partie.");
+        ImGui::PopTextWrapPos();
+    }
+
+    void BodyHiveSession(Settings& s) {
+        HiveCommon(s);
+        ImGui::Dummy({ 0.f, 2.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 2.f });
+        PosControls("hivesession", s.hiveSessionAnchor, s.hiveSessionMargin, s.hiveSessionHotbarY, &s.hiveSessionScale, 0.6f, 3.0f, &s.hiveSessionBgAlpha);
+        RowToggle("XP gagnée", &s.hiveSessionXp);
+        if (ImGui::Button("Remettre la session à zéro", { -FLT_MIN, 0.f })) Hive::ResetSession();
+        ImGui::TextDisabled("La session démarre au lancement de Nexus.");
+    }
+
+    // Recherche : stats de n'importe quel joueur, tous les jeux, dans le panneau du menu.
+    void BodyHiveLookup(Settings&) {
+        static std::string query, shown;
+        ImGui::SetNextItemWidth(-90.f);
+        const bool enter = ImGui::InputTextWithHint("##hivelookup", "Pseudo d'un joueur", &query,
+                                                    ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        if ((ImGui::Button("Chercher", { -FLT_MIN, 0.f }) || enter) && !query.empty()) {
+            shown = query;
+            Hive::Refresh(shown);
+        }
+        if (shown.empty()) {
+            const std::string me = Hive::MyName();
+            if (!me.empty() && ImGui::SmallButton(("Voir mes stats (" + me + ")").c_str())) { shown = me; Hive::Refresh(me); }
+            return;
+        }
+        const Hive::Player p = Hive::Get(shown, 0);
+        switch (p.state) {
+            case Hive::State::None:
+            case Hive::State::Loading:     ImGui::TextDisabled("Chargement..."); return;
+            case Hive::State::NotFound:    ImGui::TextDisabled("« %s » est introuvable sur The Hive.", shown.c_str()); return;
+            case Hive::State::RateLimited: ImGui::TextDisabled("Trop de recherches : réessaie dans une minute."); return;
+            case Hive::State::Error:       ImGui::TextDisabled("API de The Hive injoignable."); return;
+            case Hive::State::Ok: break;
+        }
+        ImGui::Text("%s", p.name.c_str());
+        if (!p.rank.empty()) { ImGui::SameLine(); ImGui::TextColored(Ui::AccentColor(), "[%s]", p.rank.c_str()); }
+        ImGui::SameLine(); HiveAge(p);
+        const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp;
+        if (ImGui::BeginTable("##hivetable", 5, tf)) {
+            ImGui::TableSetupColumn("Jeu", ImGuiTableColumnFlags_WidthStretch, 2.2f);
+            ImGui::TableSetupColumn("Niv.", ImGuiTableColumnFlags_WidthStretch, 0.8f);
+            ImGui::TableSetupColumn("Victoires", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+            ImGui::TableSetupColumn("Taux", ImGuiTableColumnFlags_WidthStretch, 0.9f);
+            ImGui::TableSetupColumn("K/D", ImGuiTableColumnFlags_WidthStretch, 0.9f);
+            ImGui::TableHeadersRow();
+            int rows = 0;
+            for (int i = 0; i < Hive::GameCount(); ++i) {
+                const Hive::GameStats& g = p.games[i];
+                if (!g.present || g.played <= 0) continue;
+                ++rows;
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn(); ImGui::TextUnformatted(Hive::GameAt(i).name);
+                ImGui::TableNextColumn();
+                if (g.prestige > 0) ImGui::Text("%d *%lld", g.level, g.prestige); else ImGui::Text("%d", g.level);
+                ImGui::TableNextColumn(); ImGui::Text("%lld", std::max(0LL, g.victories));
+                ImGui::TableNextColumn();
+                if (g.WinRate() >= 0.f) ImGui::Text("%.0f %%", g.WinRate()); else ImGui::TextDisabled("-");
+                ImGui::TableNextColumn();
+                if (g.Kd() >= 0.f) ImGui::Text("%.2f", g.Kd()); else ImGui::TextDisabled("-");
+            }
+            ImGui::EndTable();
+            if (!rows) ImGui::TextDisabled("Aucune partie jouée.");
+        }
+    }
+
+    const char* DescHiveStats()   { return "Ton niveau, tes victoires et ton K/D sur The Hive, pour le jeu choisi."; }
+    const char* DescHiveSession() { return "Ce que tu as gagné sur The Hive depuis le lancement : victoires, kills, XP."; }
+    const char* DescHiveLookup()  { return "Cherche les stats The Hive de n'importe quel joueur, jeu par jeu."; }
+
     const char* DescCoords()    { return "Ta position X Y Z et la direction regardée, comme l'option du jeu."; }
     const char* DescKeys()      { return "Touches de déplacement, saut et clics enfoncés (ZQSD en AZERTY)."; }
     const char* DescClock()     { return "Heure réelle et durée de ta session en jeu."; }
@@ -1383,7 +1504,7 @@ namespace {
         IcGauge, IcCursor, IcShield, IcCompass, IcMap, IcHeart, IcTag, IcZoom, IcRun, IcCamera,
         IcBolt, IcBubble, IcClock, IcPin, IcKeyboard, IcSpeed,
         IcGrid, IcHud, IcGlobe, IcUser, IcHeadset, IcSliders, IcList, IcPulse,
-        IcPopOut, IcDock, IcSearch
+        IcPopOut, IcDock, IcSearch, IcHive
     };
 
     void DrawIcon(ImDrawList* dl, ImVec2 c, float size, int icon, ImU32 col) {
@@ -1412,6 +1533,7 @@ namespace {
             case IcTag:     Poly({ 3, 12, 3, 4, 11, 4, 21, 14, 13, 22 }, true); Dot(7.5f, 7.5f, 1.4f); break;
             case IcZoom:    Circ(11, 11, 7); L(16, 16, 20, 20); L(11, 8, 11, 14); L(8, 11, 14, 11); break;
             case IcSearch:  Circ(11, 11, 6.5f); L(16, 16, 20, 20); break;
+            case IcHive:    Poly({ 12, 3, 19.5f, 7.5f, 19.5f, 16.5f, 12, 21, 4.5f, 16.5f, 4.5f, 7.5f }, true); Poly({ 12, 8, 15.5f, 10, 15.5f, 14, 12, 16, 8.5f, 14, 8.5f, 10 }, true); break;
             case IcRun:     Circ(14, 4.5f, 1.8f); Poly({ 6, 21, 10, 15, 13, 17, 13, 21 }, false); Poly({ 7, 11, 11, 8, 14, 11, 17, 12 }, false); L(11, 8, 10, 15); break;
             case IcCamera:  Poly({ 4, 8, 8, 8, 10, 5, 14, 5, 16, 8, 20, 8, 20, 19, 4, 19 }, true); Circ(12, 13, 3); break;
             case IcBolt:    Poly({ 13, 3, 5, 14, 11, 14, 10, 21, 18, 10, 12, 10 }, true); break;
@@ -1463,6 +1585,10 @@ namespace {
         { "server",   0, "Infos serveur",           DescServer,     [](Settings& s) { return &s.serverInfoEnabled; }, nullptr,                       0, false, IcGlobe,    BodyServerInfo },
         { "waypoints",1, "Points de repère",        DescWaypoints,  [](Settings& s) { return &s.waypointsEnabled; },  nullptr,                       0, false, IcCompass,  BodyWaypoints },
         { "dura",     2, "Alerte de durabilité",    DescDura,       [](Settings& s) { return &s.duraAlertEnabled; },  nullptr,                       0, false, IcShield,   BodyDurabilityAlert },
+        // The Hive (API publique du serveur, aucune lecture du jeu)
+        { "hive",     0, "Stats The Hive",          DescHiveStats,  [](Settings& s) { return &s.hiveStatsEnabled; },  nullptr,                       0, false, IcHive,     BodyHiveStats },
+        { "hivesess", 0, "Session The Hive",        DescHiveSession,[](Settings& s) { return &s.hiveSessionEnabled; },nullptr,                       0, false, IcHive,     BodyHiveSession },
+        { "hivefind", 2, "Recherche The Hive",      DescHiveLookup, nullptr,                                          nullptr,                       0, false, IcHive,     BodyHiveLookup },
         { "crosshair",0, "Réticule",                DescCrosshair,  [](Settings& s) { return &s.crosshairEnabled; },  nullptr,                       0, false, IcZoom,     BodyCrosshair },
         { "itemcount",0, "Compteur d'objets",       DescItemCount,  [](Settings& s) { return &s.itemCountEnabled; },  nullptr,                       0, false, IcList,     BodyItemCounter },
         { "stats",    0, "Statistiques de session", DescStats,      [](Settings& s) { return &s.statsEnabled; },      nullptr,                       0, false, IcPulse,    BodySessionStats },
@@ -1697,6 +1823,11 @@ void Ui::Render() {
     Hud::RenderWaypoint(open);
     Hud::RenderCooldowns(open);
     Hud::RenderServerInfo(open);
+    if ((Config::GetSettings().hiveStatsEnabled || Config::GetSettings().hiveSessionEnabled) &&
+        Config::GetSettings().hiveName.empty())
+        Hive::UpdateLocalName();   // pseudo lu sur le joueur local (au plus 1 fois/s)
+    Hud::RenderHiveStats(open);
+    Hud::RenderHiveSession(open);
     Hud::RenderCrosshair(open);
     Hud::RenderItemCounter(open);
     Hud::RenderSessionStats(open);

@@ -387,6 +387,32 @@ struct Settings {
     bool  serverInfoPing = true;
     bool  serverInfoPlayers = true;
 
+    // The Hive : stats du joueur (API publique de The Hive)
+    std::string hiveName;            // pseudo Xbox ; vide = detecte sur le joueur local
+    int   hiveGame = 0;              // index dans Hive::GameAt() (0 = BedWars)
+    bool  hiveOnlyOnHive = true;     // n'afficher les panneaux que connecte a The Hive
+    bool  hiveStatsEnabled = false;
+    float hiveStatsX = 10.f, hiveStatsY = 140.f;
+    int   hiveStatsAnchor = 1;
+    float hiveStatsMargin = 0.f;
+    float hiveStatsHotbarY = 120.f;
+    float hiveStatsScale = 1.f;
+    float hiveStatsBgAlpha = 1.0f;
+    bool  hiveShowLevel = true;      // niveau (+ prestige)
+    bool  hiveShowWins = true;       // victoires + taux de victoire
+    bool  hiveShowKd = true;         // kills / morts
+    bool  hiveShowFkdr = true;       // kills finaux / defaites (BedWars, Treasure Wars)
+    bool  hiveShowPlayed = false;    // parties jouees
+    bool  hiveShowExtra = false;     // stat propre au jeu (lits, tresors, drapeaux...)
+    bool  hiveSessionEnabled = false;
+    float hiveSessionX = 10.f, hiveSessionY = 260.f;
+    int   hiveSessionAnchor = 1;
+    float hiveSessionMargin = 0.f;
+    float hiveSessionHotbarY = 160.f;
+    float hiveSessionScale = 1.f;
+    float hiveSessionBgAlpha = 1.0f;
+    bool  hiveSessionXp = true;      // XP gagnee (+ niveaux)
+
     // Alerte de durabilite : notification quand une piece passe sous le seuil
     bool  duraAlertEnabled = false;
     int   duraAlertPct = 10;         // %

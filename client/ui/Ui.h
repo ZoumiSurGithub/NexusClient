@@ -47,6 +47,8 @@ namespace Hud {
     void RenderNotifications();           // repere enregistre, alerte de durabilite
     void RenderCooldowns(bool editMode);  // secondes restantes des objets en recharge
     void RenderServerInfo(bool editMode); // adresse, ping, joueurs du serveur
+    void RenderHiveStats(bool editMode);  // The Hive : niveau, victoires, K/D du jeu choisi
+    void RenderHiveSession(bool editMode);// The Hive : gains depuis le lancement du jeu
     void RenderCrosshair(bool editMode);  // reticule personnalise
     void RenderItemCounter(bool editMode);// totems, perles, fleches... dans l'inventaire
     void RenderSessionStats(bool editMode); // duree, distance, morts de la session

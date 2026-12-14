@@ -16,6 +16,7 @@
 #include "modules/ThirdPersonNametag.h"
 #include "modules/ChatSender.h"
 #include "modules/Network.h"
+#include "modules/Hive.h"
 #include "modules/DiscordRPC.h"
 #include <windows.h>
 #include <MinHook.h>
@@ -137,6 +138,7 @@ namespace {
         MouseBlock::Init();        // camera figee quand le menu est ouvert
         FocusGrab::Init();         // retrait du focus au jeu quand le menu est ouvert
         Network::Init();           // detection du serveur (pour Discord)
+        Hive::Init();              // stats The Hive (requetes HTTPS sur un fil a part)
         DiscordRPC::Start();
 
         while (!g_unload) {
@@ -159,6 +161,7 @@ namespace {
         HealthBars::Shutdown();
         ThirdPersonNametag::Shutdown();
         Stats::Shutdown();
+        Hive::Shutdown();
         Zoom::Shutdown();
         OwnNametag::Shutdown();
         MH_DisableHook(MH_ALL_HOOKS);
