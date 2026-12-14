@@ -572,6 +572,10 @@ namespace {
     void* SafeHeldStack(void* lp, const NxItemCfg& cfg) {
         __try { return Nexus_GetHeldStack(lp, &cfg); } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
     }
+    int SafeCountByIds(void* lp, const NxItemCfg& cfg, const char* const* ids, int n, int* counts) {
+        __try { return Nexus_CountByIds(lp, &cfg, ids, n, counts); }
+        __except (EXCEPTION_EXECUTE_HANDLER) { for (int i = 0; i < n; ++i) counts[i] = 0; return -1; }
+    }
     int SafeCountMatching(void* lp, const NxItemCfg& cfg, void* stack) {
         __try { return Nexus_CountMatching(lp, &cfg, stack); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
     }
@@ -1893,4 +1897,13 @@ Game::Snapshot Game::Read() {
         snap.items[Held] = ReadStack(SafeGetSelected(player));
 
     return snap;
+}
+
+bool Game::CountItems(const char* const* ids, int n, int* counts) {
+    for (int i = 0; i < n; ++i) counts[i] = 0;
+    if (!EcsArmorReady()) return false;
+    void* lp = ResolvePlayer();
+    if (!lp) return false;
+    const NxItemCfg cfg = BuildItemCfg();
+    return SafeCountByIds(lp, cfg, ids, n, counts) >= 0;
 }

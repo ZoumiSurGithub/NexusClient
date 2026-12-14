@@ -27,9 +27,19 @@ void RequestCapture() { g_requested.store(true); }
 static std::atomic<unsigned long long> g_shotTick{ 0 };
 unsigned long long LastShotTick() { return g_shotTick.load(); }
 
+// Capture demandee par un module (ex. capture a la mort) : independante de la touche et de
+// l'interrupteur du module "Capture d'ecran". Suffixe ajoute au nom du fichier.
+static std::atomic<bool> g_forced{ false };
+static wchar_t g_suffix[96] = L"";
+void RequestCaptureNamed(const wchar_t* suffix) {
+    swprintf(g_suffix, 96, L"%ls", suffix ? suffix : L"");
+    g_forced.store(true);
+}
+
 bool PollRequest() {
     const auto& s = Config::GetSettings();
     static bool was = false;
+    if (g_forced.exchange(false)) return true;
     const bool flag = g_requested.exchange(false);          // demande du hook clavier (menu ouvert)
     if (!s.screenshotEnabled || s.screenshotKey <= 0) { was = false; return false; }
     const bool down = (GetAsyncKeyState(s.screenshotKey) & 0x8000) != 0;   // menu ferme
@@ -84,9 +94,10 @@ void Save(unsigned width, unsigned height, uint32_t dxgiFormat, const void* pixe
     if (!pixels || width == 0 || height == 0) return;
 
     SYSTEMTIME st; GetLocalTime(&st);
-    wchar_t name[64];
-    swprintf(name, 64, L"Nexus_%04d-%02d-%02d_%02d-%02d-%02d.png",
-             st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    wchar_t name[192];
+    swprintf(name, 192, L"Nexus_%04d-%02d-%02d_%02d-%02d-%02d%ls.png",
+             st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, g_suffix);
+    g_suffix[0] = L'\0';
     const std::wstring path = (fs::path(Folder()) / name).wstring();
 
     const bool bgra = (dxgiFormat == DXGI_FORMAT_B8G8R8A8_UNORM ||

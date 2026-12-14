@@ -38,6 +38,9 @@ namespace Game {
     void* ArmorStack(int slot);   // ItemStack d'une piece d'armure (0..3), 0 si vide
     void* HeldStack();            // ItemStack de l'objet en main
     std::array<FunctionStatus, 5> GetFunctionStatus();
+    // Total dans l'inventaire (36 cases) de chaque item d'id donne ("ender pearl", "arrow"...).
+    // false si l'inventaire est illisible (offsets manquants, pas en jeu).
+    bool CountItems(const char* const* ids, int n, int* counts);
 
     // --- Barres de vie / ESP ---
     struct EntityInfo { void* actor; float x, y, z; float height; bool isPlayer;

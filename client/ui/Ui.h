@@ -49,6 +49,11 @@ namespace Hud {
     void RenderServerInfo(bool editMode); // adresse, ping, joueurs du serveur
     void RenderHiveStats(bool editMode);  // The Hive : niveau, victoires, K/D du jeu choisi
     void RenderHiveSession(bool editMode);// The Hive : gains depuis le lancement du jeu
+    void RenderCrosshair(bool editMode);  // reticule personnalise
+    void RenderItemCounter(bool editMode);// totems, perles, fleches... dans l'inventaire
+    void RenderSessionStats(bool editMode); // duree, distance, morts de la session
+    void RenderStopwatch(bool editMode);  // chronometre (F7 / F8)
+    void RenderModuleList(bool editMode); // liste des modules actifs
     bool IsDragging();        // un element du HUD est en train d'etre deplace (menu ouvert)
     void ResetDrag();
 }

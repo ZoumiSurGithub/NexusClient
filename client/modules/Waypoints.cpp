@@ -1,6 +1,7 @@
 #include "Waypoints.h"
 #include "ChatOverlay.h"
 #include "Network.h"
+#include "Session.h"
 #include "core/Config.h"
 #include "core/Logger.h"
 #include "game/Game.h"
@@ -127,13 +128,11 @@ void Waypoints::Remove(int index) {
 void Waypoints::Update(bool menuOpen) {
     Settings& s = Config::GetSettings();
     static bool keyWas = false;
-    static bool wasAlive = false;
-    static int lastX = 0, lastY = 0, lastZ = 0;
-    static bool haveLast = false;
-    if (!s.waypointsEnabled) { keyWas = false; wasAlive = false; haveLast = false; return; }
+    static unsigned long long seenDeath = Session::LastDeathTick();
+    if (!s.waypointsEnabled) { keyWas = false; seenDeath = Session::LastDeathTick(); return; }
 
     void* lp = Game::LocalPlayer();
-    if (!lp) { keyWas = false; wasAlive = false; haveLast = false; return; }
+    if (!lp) { keyWas = false; return; }
 
     // Touche "enregistrer" : seulement en jeu, menu Nexus et chat fermes, fenetre du jeu active.
     const HWND game = InputHook::Window();
@@ -143,28 +142,23 @@ void Waypoints::Update(bool menuOpen) {
         AddCurrent(nullptr, false);
     keyWas = down;
 
-    // Point de mort : la vie passe de > 0 a 0. On garde la derniere position connue vivante
-    // (a la mort, la position peut deja etre celle de l'ecran de reapparition).
-    float hp = 0.f, maxHp = 0.f;
-    if (!Game::ReadHealth(lp, hp, maxHp)) return;
-    if (hp > 0.f) {
-        int x, y, z;
-        if (FeetPos(x, y, z)) { lastX = x; lastY = y; lastZ = z; haveLast = true; }
-        wasAlive = true;
-    } else if (wasAlive) {
-        wasAlive = false;
-        if (s.waypointDeath && haveLast) {
+    // Point de mort : detecte par Session (derniere position connue vivante).
+    const unsigned long long death = Session::LastDeathTick();
+    if (death != seenDeath) {
+        seenDeath = death;
+        if (s.waypointDeath) {
+            int x, y, z; Session::LastDeathPos(x, y, z);
             auto& all = All();
             const std::string w = CurrentWorld();
             for (int i = (int)all.size() - 1; i >= 0; --i)
                 if (all[i].death && all[i].world == w) all.erase(all.begin() + i);
             Point p; p.world = w; p.name = "Point de mort"; p.death = true;
-            p.x = lastX; p.y = lastY; p.z = lastZ;
+            p.x = x; p.y = y; p.z = z;
             all.push_back(p);
             Save();
             g_lastTick = GetTickCount64();
             g_lastName = p.name;
-            LOG_INFO("Point de mort enregistre : %d %d %d", lastX, lastY, lastZ);
+            LOG_INFO("Point de mort enregistre : %d %d %d", x, y, z);
         }
     }
 }

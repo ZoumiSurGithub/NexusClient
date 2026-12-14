@@ -418,6 +418,71 @@ struct Settings {
     int   duraAlertPct = 10;         // %
     bool  duraAlertHeld = true;      // surveiller aussi l'objet en main
 
+    // Reticule personnalise (dessine au centre de l'ecran, en jeu uniquement)
+    bool  crosshairEnabled = false;
+    int   crosshairStyle = 0;            // 0 croix, 1 point, 2 cercle, 3 croix + point
+    float crosshairSize = 8.f;           // demi-longueur des branches / rayon (px a 1080p)
+    float crosshairThickness = 2.f;
+    float crosshairGap = 3.f;            // ecart au centre (croix)
+    float crosshairColor[4] = { 1.f, 1.f, 1.f, 1.f };
+    bool  crosshairAccent = false;       // utiliser la couleur d'accent
+    bool  crosshairOutline = true;       // contour noir (lisible sur la neige)
+
+    // Compteur d'objets (inventaire)
+    bool  itemCountEnabled = false;
+    float itemCountX = 10.f, itemCountY = 400.f;
+    int   itemCountAnchor = 6;           // 6 = bas-droite
+    float itemCountMargin = 10.f;
+    float itemCountHotbarY = 10.f;
+    float itemCountScale = 1.f;
+    float itemCountBgAlpha = 1.0f;
+    bool  itemCountTotems = true;
+    bool  itemCountPearls = true;
+    bool  itemCountArrows = true;
+    bool  itemCountGapples = true;
+    bool  itemCountHideZero = false;
+    int   itemCountLow = 2;              // alerte (rouge + notification) a ce nombre ou moins ; 0 = jamais
+    std::string itemCountCustom;         // id d'un objet en plus (ex. "cobblestone"), vide = aucun
+
+    // Statistiques de session
+    bool  statsEnabled = false;
+    float statsX = 10.f, statsY = 240.f;
+    int   statsAnchor = 0;
+    float statsMargin = 0.f;
+    float statsHotbarY = 40.f;
+    float statsScale = 1.f;
+    float statsBgAlpha = 1.0f;
+    bool  statsDistance = true;
+    bool  statsDeaths = true;
+    bool  statsTime = true;
+
+    // Chronometre
+    bool  stopwatchEnabled = false;
+    float stopwatchX = 10.f, stopwatchY = 10.f;
+    int   stopwatchAnchor = 2;
+    float stopwatchMargin = 0.f;
+    float stopwatchHotbarY = 110.f;
+    float stopwatchScale = 1.f;
+    float stopwatchBgAlpha = 1.0f;
+    int   stopwatchKey = 0x76;           // VK_F7 : demarrer / arreter
+    int   stopwatchResetKey = 0x77;      // VK_F8 : remettre a zero
+
+    // Liste des modules actifs
+    bool  moduleListEnabled = false;
+    float moduleListX = 10.f, moduleListY = 10.f;
+    int   moduleListAnchor = 3;          // haut-droite
+    float moduleListMargin = 0.f;
+    float moduleListHotbarY = 40.f;
+    float moduleListScale = 1.f;
+    float moduleListBgAlpha = 0.0f;      // sans fond par defaut
+
+    // Rappel de pause
+    bool  pauseReminderEnabled = false;
+    int   pauseReminderMinutes = 60;
+
+    // Capture d'ecran automatique a la mort
+    bool  deathShotEnabled = false;
+
     // Mode demo : affiche de fausses valeurs (utile tant que les offsets ne sont pas configures)
     bool  demoMode = false;
 };
