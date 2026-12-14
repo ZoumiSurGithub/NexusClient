@@ -11,7 +11,6 @@
 #include "hooks/MouseBlock.h"
 #include "hooks/InputHook.h"
 #include "hooks/FocusGrab.h"
-#include "modules/HealthBars.h"
 #include "modules/Stats.h"
 #include "modules/Zoom.h"
 #include "modules/OwnNametag.h"
@@ -613,35 +612,6 @@ namespace {
         EndCard();
 
         {
-            const bool ok = HealthBars::IsConfigured();
-            char desc[320];
-            if (ok) snprintf(desc, sizeof(desc), "Barre de vie au-dessus des entités proches.");
-            else    snprintf(desc, sizeof(desc), "Manque dans offsets.ini [entities] : %s", HealthBars::MissingText());
-            if (BeginCard("##health", "Barres de vie", desc, &s.healthEnabled, ok, true, false, 2)) {
-                // Avertissement anticheat (visible, couleur ambre).
-                ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 180, 60, 255));
-                ImGui::PushTextWrapPos(0.f);
-                ImGui::TextUnformatted("/!\\ Peut être considéré comme un cheat : la plupart des serveurs l'interdisent. À utiliser en solo ou sur un serveur qui l'autorise.");
-                ImGui::PopTextWrapPos();
-                ImGui::PopStyleColor();
-                ImGui::Dummy({ 0.f, 3.f });
-                ImGui::TextDisabled("Afficher pour");
-                RowToggle("Animaux (vaches, cochons, loups...)", &s.hpAnimals);
-                RowToggle("Monstres (zombies, squelettes...)", &s.hpMonsters);
-                RowToggle("Autres (villageois, golems...)", &s.hpOthers);
-                ImGui::Dummy({ 0.f, 2.f });
-                ImGui::Separator();
-                ImGui::Dummy({ 0.f, 2.f });
-                RowLabel("Distance max");  RecoSliderFloat("##hpdist", &s.hpMaxDistance, 4.f, 64.f, "%.0f blocs", 16.f, "16 blocs");
-                RowLabel("Taille");        ImGui::SliderFloat("##hpscale", &s.hpBarScale, 0.5f, 2.f, "%.2fx");
-                RowToggle("Afficher la valeur (15/20)", &s.hpShowValue);
-                RowToggle("Afficher le nom de l'entité", &s.hpShowName);
-                RowToggle("Masquer si vie pleine", &s.hpHideFull);
-            }
-            EndCard();
-        }
-
-        {
             const bool ok = ThirdPersonNametag::IsConfigured();
             BeginCard("##tpnametag", "Nametag en 3e personne",
                       ok ? "Affiche ton propre pseudo au-dessus de ta tête en vue à la troisième personne (F5)."
@@ -735,7 +705,7 @@ namespace {
         EndCard();
 
         if (BeginCard("##minimap", "Mini-map",
-                      "Carte des environs avec les vraies couleurs des blocs, mobs et joueurs.",
+                      "Carte des environs avec les vraies couleurs des blocs (terrain uniquement, aucune entité).",
                       &s.minimapEnabled, true, true, false, 2)) {
             PosControls("minimap", s.minimapAnchor, s.minimapMargin, s.minimapHotbarY, &s.minimapScale, 0.6f, 2.0f, &s.minimapBgAlpha);
             RowLabel("Taille");  ImGui::SliderFloat("##mmsize", &s.minimapSize, 110.f, 260.f, "%.0f px");
@@ -747,26 +717,6 @@ namespace {
             int ori = s.minimapRotate ? 0 : 1;
             RowLabel("Orientation"); if (Segmented("mmori", &ori, oris, 2)) s.minimapRotate = (ori == 0);
             RowToggle("Coordonnées (X: Y: Z:)", &s.minimapCoords);
-            RowToggle("Grottes (vue en coupe sous terre)", &s.minimapCaves);
-
-            // Entités affichées : un seul menu déroulant (joueurs / monstres / animaux).
-            RowLabel("Entités");
-            {
-                char prev[48];
-                const int nb = (s.minimapPlayers ? 1 : 0) + (s.minimapMonsters ? 1 : 0) + (s.minimapAnimals ? 1 : 0);
-                if (nb == 3)      snprintf(prev, sizeof(prev), "Toutes");
-                else if (nb == 0) snprintf(prev, sizeof(prev), "Aucune");
-                else snprintf(prev, sizeof(prev), "%s%s%s",
-                              s.minimapPlayers ? "Joueurs " : "",
-                              s.minimapMonsters ? "Monstres " : "",
-                              s.minimapAnimals ? "Animaux" : "");
-                if (ImGui::BeginCombo("##mments", prev)) {
-                    ImGui::Checkbox("Joueurs",  &s.minimapPlayers);
-                    ImGui::Checkbox("Monstres", &s.minimapMonsters);
-                    ImGui::Checkbox("Animaux",  &s.minimapAnimals);
-                    ImGui::EndCombo();
-                }
-            }
         }
         EndCard();
 
@@ -1471,7 +1421,6 @@ void Ui::Render() {
 
     Hud::ResetDrag();            // avant de dessiner le HUD
     ChatOverlay::Sample(InputHook::Window());
-    HealthBars::Render();        // dessine en arriere-plan, sous le HUD et le menu
     ThirdPersonNametag::Update(); // patch nametag uniquement en 3e personne
     AutoSprint::Update();         // force le sprint si active
     Zoom::Update();
@@ -1480,7 +1429,7 @@ void Ui::Render() {
     Hud::RenderCpsCombo(open);
     Hud::RenderZoom(open);
     Hud::RenderCompass(open);      // bande boussole (N/E/S/O)
-    Hud::RenderMinimap(open);      // mini-map (terrain + chunks + entites)
+    Hud::RenderMinimap(open);      // mini-map (terrain + chunks)
     Hud::RenderWelcome();          // message d'accueil a l'arrivee dans un monde/serveur
     Hud::RenderScreenshotToast();  // confirmation (flash + toast) apres une capture d'ecran
     if (open) Menu::Render();    // s'efface si on deplace un element du HUD (voir Menu::Render)
