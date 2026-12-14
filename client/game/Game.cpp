@@ -1269,6 +1269,15 @@ bool Game::SurfaceColumn(int x, int z, int yTop, int yBottom, int& outY, uint32_
     __try {
         if (s_airBs != bs) { s_air = BsGetBlock(bs, gb, x, 330, z); s_airBs = bs; }
         if (!s_air) return false;
+        // Colonne plus haute que la fenetre (montagne a cote du joueur) : le haut de la fenetre
+        // tombe dans la roche -> on remonte par pas de 4 jusqu'a l'air pour trouver le vrai sommet.
+        {
+            void* b0 = BsGetBlock(bs, gb, x, yTop, z);
+            while (b0 && b0 != s_air && yTop < 319) {
+                yTop = (yTop + 4 > 319) ? 319 : yTop + 4;
+                b0 = BsGetBlock(bs, gb, x, yTop, z);
+            }
+        }
         for (int y = yTop; y >= yBottom && nc < 6; --y) {
             void* blk = BsGetBlock(bs, gb, x, y, z);
             if (blk && blk != s_air) { cands[nc] = blk; candY[nc] = y; ++nc; }
