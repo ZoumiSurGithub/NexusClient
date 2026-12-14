@@ -125,6 +125,14 @@ target_compile_definitions(Nexus PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _U
 # non utilisee), C4996 (strncpy & co. "non securises"). Retire-les pour revoir ces avertissements.
 target_compile_options(Nexus PRIVATE /W4 /utf-8 /EHa /wd4244 /wd4189 /wd4996)
 
+# Config.h definit les structures Offsets/Settings partagees par presque tous les .cpp.
+# Si un .obj n'est pas recompile apres un changement de leur disposition, la DLL lit des
+# champs decales et plante a l'injection. Le suivi automatique des en-tetes ne suffit pas
+# toujours (MSVC en francais, generateurs VS) : on force la dependance explicitement.
+get_target_property(_nexus_srcs Nexus SOURCES)
+set_source_files_properties(${_nexus_srcs} PROPERTIES
+    OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/client/core/Config.h")
+
 # --- Le launcher (application graphique ImGui + DirectX 11) ---------------------
 add_executable(NexusLauncher WIN32
     launcher/App.cpp
