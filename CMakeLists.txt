@@ -114,7 +114,10 @@ add_library(Nexus SHARED
     client/modules/Network.cpp
     client/modules/DiscordRPC.cpp
     client/modules/Screenshot.cpp
+    client/modules/Waypoints.cpp
+    client/modules/Cooldowns.cpp
     client/ui/Hud.cpp
+    client/ui/HudExtra.cpp
     client/ui/Menu.cpp
     client/ui/DetachedMenu.cpp)
 target_include_directories(Nexus PRIVATE client third_party ${CMAKE_BINARY_DIR}/generated)

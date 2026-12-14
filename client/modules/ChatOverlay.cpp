@@ -104,6 +104,7 @@ void ChatOverlay::Sample(HWND hwnd) {
 }
 
 bool ChatOverlay::IsChatOpen() { return g_open; }
+bool ChatOverlay::GameHasMouse() { return !g_open && GetTickCount64() - g_lastCaptured.load() < 150; }
 
 std::string ChatOverlay::Typed(bool& known) {
     std::lock_guard lock(g_mutex);

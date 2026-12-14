@@ -13,6 +13,8 @@ namespace ChatOverlay {
     void Sample(HWND hwnd);                                    // chaque image : etat de capture de la souris
 
     bool IsChatOpen();
+    // Le jeu tient la souris (en jeu, sans inventaire/pause/chat ouvert) a l'image courante.
+    bool GameHasMouse();
     std::string Typed(bool& known);   // texte tape dans le chat (known = false si on a perdu le fil)
 
     // Utilise une pre-commande : remplace le texte du chat. Si le texte se termine par

@@ -1267,3 +1267,15 @@ void Hud::RenderScreenshotToast() {
     dl->AddText(ImVec2(ix + icon + gap, by + (boxH - ts.y) * 0.5f),
                 IM_COL32(255, 255, 255, (int)(255 * alpha)), txt);
 }
+
+// ---- Outils partages avec HudExtra.cpp (voir HudKit.h) ---------------------------------
+#include "HudKit.h"
+bool HudKit::BeginAnchored(const char* id, int& anchor, float mx, float my, float& x, float& y,
+                           float scale, bool background, bool edit, float bgAlpha) {
+    return BeginHudAnchored(id, anchor, mx, my, x, y, scale, background, edit, bgAlpha);
+}
+void HudKit::End() { HudEnd(); }
+float HudKit::ResFactor() { return ::ResFactor(); }   // :: = celle de l'espace anonyme
+bool HudKit::Camera(float& ex, float& ey, float& ez, float& pitch, float& yaw) {
+    return GetCamera(ex, ey, ez, pitch, yaw);
+}

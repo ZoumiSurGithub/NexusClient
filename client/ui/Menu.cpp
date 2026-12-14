@@ -3,6 +3,7 @@
 // Le menu peut aussi s'afficher dans sa propre fenetre Windows (voir DetachedMenu.cpp).
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "Ui.h"
+#include "modules/Waypoints.h"
 #include "Client.h"
 #include "Credits.h"
 #include "core/Config.h"
@@ -573,6 +574,116 @@ namespace {
         ImGui::SameLine(0.f, 12.f);
         ImGui::ColorEdit3("##custom", accent, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
     }
+
+
+    // ---- Modules vanilla : reglages (corps des cartes) ------------------------------
+    // Chaque Body* ne dessine que les reglages ; la carte (titre, interrupteur) est autour.
+    void BodyCoords(Settings& s) {
+        PosControls("coords", s.coordsAnchor, s.coordsMargin, s.coordsHotbarY, &s.coordsScale, 0.6f, 3.0f, &s.coordsBgAlpha);
+        RowToggle("Direction et cap", &s.coordsShowDir);
+        RowToggle("Chunk", &s.coordsShowChunk);
+        RowToggle("Équivalent Nether / Monde (portails)", &s.coordsShowNether);
+    }
+
+    void BodyKeystrokes(Settings& s) {
+        PosControls("keys", s.keysAnchor, s.keysMargin, s.keysHotbarY, &s.keysScale, 0.5f, 2.5f, &s.keysBgAlpha);
+        RowToggle("Clics souris", &s.keysShowMouse);
+        if (s.keysShowMouse) RowToggle("CPS sur les clics", &s.keysShowCps);
+        RowToggle("Barre d'espace", &s.keysShowSpace);
+        ImGui::TextDisabled("Les lettres suivent ton clavier (ZQSD en AZERTY).");
+    }
+
+    void BodyClock(Settings& s) {
+        PosControls("clock", s.clockAnchor, s.clockMargin, s.clockHotbarY, &s.clockScale, 0.6f, 3.0f, &s.clockBgAlpha);
+        static const char* fmts[] = { "24 h", "12 h" };
+        int f = s.clock24h ? 0 : 1;
+        RowLabel("Format");
+        if (Segmented("clockfmt", &f, fmts, 2)) s.clock24h = (f == 0);
+        RowToggle("Secondes", &s.clockSeconds);
+        RowToggle("Durée de la session", &s.clockSession);
+    }
+
+    void BodySpeed(Settings& s) {
+        PosControls("speed", s.speedAnchor, s.speedMargin, s.speedHotbarY, &s.speedScale, 0.6f, 3.0f, &s.speedBgAlpha);
+        RowToggle("Compter la vitesse verticale", &s.speedVertical);
+    }
+
+    void BodyWaypoints(Settings& s) {
+        PosControls("waypoint", s.waypointAnchor, s.waypointMargin, s.waypointHotbarY, &s.waypointScale, 0.6f, 3.0f, &s.waypointBgAlpha);
+        RowLabel("Touche « enregistrer »");  KeyBindButton("wpkey", &s.waypointKey);
+        RowToggle("Enregistrer le point de mort", &s.waypointDeath);
+        ImGui::Dummy({ 0.f, 2.f });
+        ImGui::Separator();
+        ImGui::Dummy({ 0.f, 2.f });
+
+        const std::string world = Waypoints::CurrentWorld();
+        ImGui::TextDisabled("Monde : %s", world == "solo" ? "solo" : world.c_str());
+        auto& all = Waypoints::All();
+        const auto idx = Waypoints::CurrentIndices();
+        const bool inGame = Game::LocalPlayer() != nullptr;
+        ImGui::BeginDisabled(!inGame);
+        if (ImGui::Button("+ Enregistrer ma position", { -FLT_MIN, 0.f })) Waypoints::AddCurrent(nullptr, false);
+        ImGui::EndDisabled();
+        if (idx.empty()) { ImGui::TextDisabled("Aucun repère dans ce monde."); return; }
+
+        // Cible du HUD : le plus proche, ou un repere choisi (bouton rond).
+        if (ImGui::RadioButton("Le plus proche##wpnear", s.waypointSelected < 0 ||
+                               std::find(idx.begin(), idx.end(), s.waypointSelected) == idx.end()))
+            s.waypointSelected = -1;
+        int toDelete = -1;
+        const float avail = ImGui::GetContentRegionAvail().x;
+        for (int i : idx) {
+            ImGui::PushID(i);
+            if (ImGui::RadioButton("##sel", s.waypointSelected == i)) s.waypointSelected = i;
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(avail * 0.42f);
+            ImGui::InputTextWithHint("##name", "Nom", &all[i].name);
+            if (ImGui::IsItemDeactivatedAfterEdit()) Waypoints::Save();
+            ImGui::SameLine();
+            ImGui::TextDisabled("%d %d %d", all[i].x, all[i].y, all[i].z);
+            ImGui::SameLine(avail - 36.f);
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.14f, 0.22f, 1.f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.18f, 0.28f, 1.f));
+            if (ImGui::Button("X", { 36.f, 0.f })) toDelete = i;
+            ImGui::PopStyleColor(2);
+            ImGui::PopID();
+        }
+        if (toDelete >= 0) Waypoints::Remove(toDelete);
+    }
+
+    void BodyDurabilityAlert(Settings& s) {
+        RowLabel("Alerte sous");  ImGui::SliderInt("##duraalert", &s.duraAlertPct, 1, 50, "%d %%");
+        RowToggle("Surveiller l'objet en main", &s.duraAlertHeld);
+        ImGui::TextDisabled("Une notification apparaît une fois par objet, jusqu'à sa réparation.");
+    }
+
+    void BodyCooldowns(Settings& s) {
+        PosControls("cooldown", s.cooldownAnchor, s.cooldownMargin, s.cooldownHotbarY, &s.cooldownScale, 0.6f, 3.0f, &s.cooldownBgAlpha);
+        RowToggle("Barre de progression", &s.cooldownBar);
+        RowToggle("Nombre restant (x12)", &s.cooldownCount);
+        RowToggle("Afficher « Prêt » pour l'objet en main", &s.cooldownReady);
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Perle de l'Ender 1 s, charge de vent 0,5 s, fruit de chorus 1 s, corne de chèvre 7 s, "
+                            "boule de neige et œufs 0,2 s, lances 0,65 à 1,15 s (durées de Bedrock).");
+        ImGui::PopTextWrapPos();
+    }
+
+    void BodyServerInfo(Settings& s) {
+        PosControls("serverinfo", s.serverInfoAnchor, s.serverInfoMargin, s.serverInfoHotbarY, &s.serverInfoScale, 0.6f, 3.0f, &s.serverInfoBgAlpha);
+        RowToggle("Adresse", &s.serverInfoAddress);
+        RowToggle("Ping", &s.serverInfoPing);
+        RowToggle("Joueurs connectés", &s.serverInfoPlayers);
+        ImGui::TextDisabled("Caché en solo.");
+    }
+
+    const char* DescCoords()    { return "Ta position X Y Z et la direction regardée, comme l'option du jeu."; }
+    const char* DescKeys()      { return "Touches de déplacement, saut et clics enfoncés (ZQSD en AZERTY)."; }
+    const char* DescClock()     { return "Heure réelle et durée de ta session en jeu."; }
+    const char* DescSpeed()     { return "Ta vitesse de déplacement en blocs par seconde."; }
+    const char* DescCooldowns() { return "Secondes restantes avant de pouvoir réutiliser une perle, une corne, une lance..."; }
+    const char* DescServer()    { return "Adresse, ping et nombre de joueurs du serveur."; }
+    const char* DescWaypoints() { return "Enregistre des positions avec une touche et suis la flèche pour y revenir."; }
+    const char* DescDura()      { return "Notification quand ton armure ou ton outil est presque cassé."; }
 
     // ---- Pages ------------------------------------------------------------------
     // ---- Modules : textes et reglages (panneau de droite) ------------------------
@@ -1276,6 +1387,15 @@ namespace {
         { "shot",     2, "Capture d'écran",         DescScreenshot, [](Settings& s) { return &s.screenshotEnabled; }, nullptr,                       0, false, IcCamera, BodyScreenshot },
         { "quick",    3, "Commandes rapides",       DescQuick,      nullptr,                                          nullptr,                       0, false, IcBolt,   BodyQuick },
         { "overlay",  3, "Pré-commandes dans le chat", DescOverlay, [](Settings& s) { return &s.chatOverlay; },       nullptr,                       0, false, IcBubble, BodyOverlay },
+        // Modules vanilla (infos du joueur local uniquement)
+        { "coords",   0, "Coordonnées",             DescCoords,     [](Settings& s) { return &s.coordsEnabled; },     nullptr,                       0, false, IcPin,      BodyCoords },
+        { "keys",     0, "Touches",                 DescKeys,       [](Settings& s) { return &s.keysEnabled; },       nullptr,                       0, false, IcKeyboard, BodyKeystrokes },
+        { "clock",    0, "Horloge",                 DescClock,      [](Settings& s) { return &s.clockEnabled; },      nullptr,                       0, false, IcClock,    BodyClock },
+        { "speed",    0, "Vitesse",                 DescSpeed,      [](Settings& s) { return &s.speedEnabled; },      nullptr,                       0, false, IcSpeed,    BodySpeed },
+        { "cooldown", 0, "Temps de recharge",       DescCooldowns,  [](Settings& s) { return &s.cooldownEnabled; },   nullptr,                       0, false, IcPulse,    BodyCooldowns },
+        { "server",   0, "Infos serveur",           DescServer,     [](Settings& s) { return &s.serverInfoEnabled; }, nullptr,                       0, false, IcGlobe,    BodyServerInfo },
+        { "waypoints",1, "Points de repère",        DescWaypoints,  [](Settings& s) { return &s.waypointsEnabled; },  nullptr,                       0, false, IcCompass,  BodyWaypoints },
+        { "dura",     2, "Alerte de durabilité",    DescDura,       [](Settings& s) { return &s.duraAlertEnabled; },  nullptr,                       0, false, IcShield,   BodyDurabilityAlert },
     };
     constexpr int kModuleCount = IM_ARRAYSIZE(kModules);
 
@@ -1494,6 +1614,15 @@ void Ui::Render() {
     Hud::RenderZoom(open);
     Hud::RenderCompass(open);      // bande boussole (N/E/S/O)
     Hud::RenderMinimap(open);      // mini-map (terrain + chunks + entites)
+    Waypoints::Update(open);       // touche "enregistrer" + point de mort
+    Hud::RenderCoords(open);
+    Hud::RenderKeystrokes(open);
+    Hud::RenderClock(open);
+    Hud::RenderSpeed(open);
+    Hud::RenderWaypoint(open);
+    Hud::RenderCooldowns(open);
+    Hud::RenderServerInfo(open);
+    Hud::RenderNotifications();    // repere enregistre, alerte de durabilite
     Hud::RenderWelcome();          // message d'accueil a l'arrivee dans un monde/serveur
     Hud::RenderScreenshotToast();  // confirmation (flash + toast) apres une capture d'ecran
     if (open) Menu::Render();    // s'efface si on deplace un element du HUD (voir Menu::Render)
