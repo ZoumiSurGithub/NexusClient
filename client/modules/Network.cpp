@@ -53,6 +53,7 @@ namespace {
     ULONGLONG g_lastRemote = 0;                     // dernier paquet vers une destination distante "active"
     bool g_hooksOk = false;                         // tous les hooks indispensables a la detection sont poses
     bool g_initDone = false;
+    ULONGLONG g_initAt = 0;                         // heure de pose des hooks
 
     // ---- Utilitaires -------------------------------------------------------------
     bool FormatAddr(const sockaddr* sa, std::string& ip, uint16_t& port) {
@@ -299,7 +300,7 @@ void Network::Init() {
     ok &= HookWs("WSASend", &Hk_WSASend, &o_WSASend);
     ok &= HookWs("bind", &Hk_bind, &o_bind);
     ok &= HookWs("closesocket", &Hk_closesocket, &o_closesocket);
-    { std::lock_guard lock(g_mutex); g_hooksOk = ok; g_initDone = true; }
+    { std::lock_guard lock(g_mutex); g_hooksOk = ok; g_initDone = true; g_initAt = GetTickCount64(); }
     if (!ok) LOG_WARN("Detection serveur incomplete : barres de vie / radar / grottes bloques");
     HookWs("getaddrinfo", &Hk_getaddrinfo, &o_getaddrinfo);
     HookWs("GetAddrInfoW", &Hk_GetAddrInfoW, &o_GetAddrInfoW);
@@ -379,11 +380,15 @@ std::string Network::DebugText() {
 // courte pause du trafic (chargement, lag) ne reactive les fonctions sur un serveur.
 static constexpr ULONGLONG kRemoteGraceMs = 15000;
 
+// Un monde solo Bedrock tourne dans le meme processus, sans socket vers le serveur : on ne
+// peut donc pas "voir" le solo, seulement l'absence de serveur. On exige que les hooks aient
+// observe le trafic assez longtemps (kRemoteGraceMs) pour qu'une connexion en cours ait ete vue.
 static const char* SoloBlockReasonLocked() {
+    const ULONGLONG now = GetTickCount64();
     if (!g_initDone || !g_hooksOk) return "détection du serveur indisponible";
+    if (now - g_initAt < kRemoteGraceMs) return "vérification en cours";
     if (g_server.active)           return "désactivé sur les serveurs";
-    if (g_lastRemote && GetTickCount64() - g_lastRemote < kRemoteGraceMs) return "désactivé sur les serveurs";
-    if (g_hostSockets.empty())     return "monde solo non détecté (relance ton monde)";
+    if (g_lastRemote && now - g_lastRemote < kRemoteGraceMs) return "désactivé sur les serveurs";
     return "";
 }
 
