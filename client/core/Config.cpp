@@ -192,7 +192,7 @@ void Config::LoadOffsets() {
     o.vtIsPlayer           = ReadInt(f.c_str(), L"entities", L"vt_isplayer", 170);
     o.vtIsMob              = ReadInt(f.c_str(), L"entities", L"vt_ismob", 94);
     o.vtIsMonster          = ReadInt(f.c_str(), L"entities", L"vt_ismonster", 222);
-    o.mcGameRenderer       = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"minecraftgame_gamerenderer", 0x1628));
+    o.mcGameRenderer       = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"minecraftgame_gamerenderer", 0x1680));
     o.grViewMatrix         = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"gamerenderer_viewmatrix", 0x3C0));
     o.grProjMatrix         = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"gamerenderer_projmatrix", 0x440));
 
@@ -256,7 +256,7 @@ void Config::LoadOffsets() {
     o.baseActorCtxSig   = ReadStr(f.c_str(), L"render", L"baseactorctx_sig");
     o.uictxCinst        = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"render", L"uictx_cinst", 0x8));
     o.uictxScreenCtx    = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"render", L"uictx_screen_context", 0x10));
-    o.ciMinecraftGame   = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"render", L"clientinstance_minecraftgame", 0x1C8));
+    o.ciMinecraftGame   = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"render", L"clientinstance_minecraftgame", 0x1D0));
     o.barcItemRenderer  = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"render", L"baseactorctx_itemrenderer", 0x58));
     o.ciGuiData         = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"render", L"clientinstance_guidata", 0x668));
     o.gdGuiScale        = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"render", L"guidata_guiscale", 0x5C));
