@@ -107,6 +107,8 @@ struct Offsets {
     // Occlusion (raycast de blocs, indices vtable) :
     int clientRegionVtIdx = 0x1D;                 // ClientInstance::getRegion() -> BlockSource* (avant 1.26.70)
     ptrdiff_t actorRegion = 0x6D0;                // LocalPlayer -> BlockSource* (shared_ptr) ; 0 = utiliser clientRegionVtIdx
+    ptrdiff_t regionHolder = 0x1F8;               // LocalPlayer -> objet qui porte la BlockSource principale de la dimension
+    ptrdiff_t holderRegion = 0x100;               // objet -> BlockSource* (celle du monde, pas la vue du joueur)
     int bsGetBlockVtIdx   = 0x2;                  // BlockSource::getBlock(BlockPos const&) -> Block*
     // Mini-map : vraies couleurs des blocs via le NOM du bloc. -1 = inactif -> relief.
     ptrdiff_t blockLegacyPtr  = 0x68;             // Block -> BlockLegacy* (confirme sur la version actuelle)
