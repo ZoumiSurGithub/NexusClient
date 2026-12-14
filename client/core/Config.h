@@ -195,17 +195,6 @@ struct Settings {
     float zoomHotbarY = 60.f;
     float zoomHudScale = 1.f;
 
-    // Barres de vie
-    bool  healthEnabled = false;
-    bool  hpPlayers = false, hpAnimals = true, hpMonsters = true, hpOthers = false;  // joueurs: vie non fiable (serveur)
-    float hpMaxDistance = 24.f;
-    bool  hpThroughWalls = false;   // false = occlusion active (pas de barre a travers les murs)
-    bool  hpHideFull = false;
-    bool  hpShowValue = true;
-    bool  hpShowName = false;
-    bool  hpShowNames = true;
-    float hpBarScale = 1.f;
-
     // Nametag en 3e personne (afficher son propre pseudo au-dessus de soi en F5).
     bool  thirdPersonNametag = false;
 
@@ -256,7 +245,7 @@ struct Settings {
     bool  compassShowDegrees = true;                // affiche le cap en degres au centre
     bool  compassShowInter = true;                  // affiche NE/SE/SO/NO
 
-    // Mini-map (vrai terrain en relief + grille de chunks + entites autour du joueur)
+    // Mini-map (vrai terrain en relief + grille de chunks autour du joueur, sans entites)
     bool  minimapEnabled = false;
     float minimapX = 10.f, minimapY = 10.f;        // position libre (minimapAnchor = 0)
     int   minimapAnchor = 3;                        // 3 = haut-droite par defaut
@@ -270,13 +259,7 @@ struct Settings {
     bool  minimapCoords = true;                     // affiche X/Y/Z sous la carte
     bool  minimapRotate = true;                     // true = selon la vue (tourne), false = nord en haut
     bool  minimapTerrain = true;                    // rendu du terrain (vraies couleurs des blocs)
-    bool  minimapCaves = true;                      // vue en coupe quand on est sous terre (grottes)
     bool  minimapGrid = false;                      // grille alignee sur les chunks (desactivee par defaut)
-    bool  minimapEntities = true;                   // marqueurs des mobs/joueurs
-    bool  minimapHeads = true;                      // tetes stylisees (sinon points)
-    bool  minimapPlayers = true;                    // inclure les joueurs
-    bool  minimapAnimals = true;                    // inclure les animaux (passifs)
-    bool  minimapMonsters = true;                   // inclure les monstres (hostiles)
 
     // Capture d'ecran (enregistree dans %APPDATA%\Nexus\screenshots)
     bool  screenshotEnabled = false;

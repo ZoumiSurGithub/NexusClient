@@ -309,19 +309,7 @@ void Config::LoadSettings() {
     s.zoomBgAlpha    = ReadFloat(f_, L"zoom", L"bg_transparency", s.zoomBgAlpha);
     s.zoomHudMargin  = ReadFloat(f_, L"zoom", L"hud_margin", s.zoomHudMargin);
     s.zoomHotbarY    = ReadFloat(f_, L"zoom", L"hotbar_y", s.zoomHotbarY);
-    s.healthEnabled  = ReadInt(f_, L"health", L"enabled", s.healthEnabled) != 0;
-    s.hpPlayers      = ReadInt(f_, L"health", L"players", s.hpPlayers) != 0;
-    s.hpAnimals      = ReadInt(f_, L"health", L"animals", s.hpAnimals) != 0;
-    s.hpMonsters     = ReadInt(f_, L"health", L"monsters", s.hpMonsters) != 0;
-    s.hpOthers       = ReadInt(f_, L"health", L"others", s.hpOthers) != 0;
-    s.hpMaxDistance  = ReadFloat(f_, L"health", L"max_distance", s.hpMaxDistance);
-    s.hpThroughWalls = ReadInt(f_, L"health", L"through_walls", s.hpThroughWalls) != 0;
-    s.hpHideFull     = ReadInt(f_, L"health", L"hide_full", s.hpHideFull) != 0;
-    s.hpShowValue    = ReadInt(f_, L"health", L"show_value", s.hpShowValue) != 0;
-    s.hpShowName     = ReadInt(f_, L"health", L"show_name", s.hpShowName) != 0;
     s.thirdPersonNametag = ReadInt(f_, L"nametag", L"third_person", s.thirdPersonNametag) != 0;
-    s.hpShowNames    = ReadInt(f_, L"health", L"show_names", s.hpShowNames) != 0;
-    s.hpBarScale     = ReadFloat(f_, L"health", L"bar_scale", s.hpBarScale);
     s.cpsComboEnabled = ReadInt(f_, L"cps", L"module_enabled", s.cpsComboEnabled) != 0;
     s.reachEnabled   = ReadInt(f_, L"cps", L"reach", s.reachEnabled) != 0;
     s.reachTakenEnabled = ReadInt(f_, L"cps", L"reach_taken", s.reachTakenEnabled) != 0;
@@ -393,13 +381,7 @@ void Config::LoadSettings() {
     s.minimapCoords      = ReadInt (f_, L"minimap", L"coords", s.minimapCoords) != 0;
     s.minimapRotate      = ReadInt (f_, L"minimap", L"rotate", s.minimapRotate) != 0;
     s.minimapTerrain     = ReadInt (f_, L"minimap", L"terrain", s.minimapTerrain) != 0;
-    s.minimapCaves       = ReadInt (f_, L"minimap", L"caves", s.minimapCaves) != 0;
     s.minimapGrid        = ReadInt (f_, L"minimap", L"grid", s.minimapGrid) != 0;
-    s.minimapEntities    = ReadInt (f_, L"minimap", L"entities", s.minimapEntities) != 0;
-    s.minimapHeads       = ReadInt (f_, L"minimap", L"heads", s.minimapHeads) != 0;
-    s.minimapPlayers     = ReadInt (f_, L"minimap", L"players", s.minimapPlayers) != 0;
-    s.minimapAnimals     = ReadInt (f_, L"minimap", L"animals", s.minimapAnimals) != 0;
-    s.minimapMonsters    = ReadInt (f_, L"minimap", L"monsters", s.minimapMonsters) != 0;
 }
 
 void Config::SaveSettings() {
@@ -451,19 +433,7 @@ void Config::SaveSettings() {
     WriteVal(f_, L"zoom", L"bg_transparency", n(s.zoomBgAlpha));
     WriteVal(f_, L"zoom", L"hud_margin", n(s.zoomHudMargin));
     WriteVal(f_, L"zoom", L"hotbar_y", n(s.zoomHotbarY));
-    WriteVal(f_, L"health", L"enabled", b(s.healthEnabled));
-    WriteVal(f_, L"health", L"players", b(s.hpPlayers));
-    WriteVal(f_, L"health", L"animals", b(s.hpAnimals));
-    WriteVal(f_, L"health", L"monsters", b(s.hpMonsters));
-    WriteVal(f_, L"health", L"others", b(s.hpOthers));
-    WriteVal(f_, L"health", L"max_distance", n(s.hpMaxDistance));
-    WriteVal(f_, L"health", L"through_walls", b(s.hpThroughWalls));
-    WriteVal(f_, L"health", L"hide_full", b(s.hpHideFull));
-    WriteVal(f_, L"health", L"show_value", b(s.hpShowValue));
-    WriteVal(f_, L"health", L"show_name", b(s.hpShowName));
     WriteVal(f_, L"nametag", L"third_person", b(s.thirdPersonNametag));
-    WriteVal(f_, L"health", L"show_names", b(s.hpShowNames));
-    WriteVal(f_, L"health", L"bar_scale", n(s.hpBarScale));
     WriteVal(f_, L"cps", L"module_enabled", b(s.cpsComboEnabled));
     WriteVal(f_, L"cps", L"reach", b(s.reachEnabled));
     WriteVal(f_, L"cps", L"reach_taken", b(s.reachTakenEnabled));
@@ -532,13 +502,7 @@ void Config::SaveSettings() {
     WriteVal(f_, L"minimap", L"coords", b(s.minimapCoords));
     WriteVal(f_, L"minimap", L"rotate", b(s.minimapRotate));
     WriteVal(f_, L"minimap", L"terrain", b(s.minimapTerrain));
-    WriteVal(f_, L"minimap", L"caves", b(s.minimapCaves));
     WriteVal(f_, L"minimap", L"grid", b(s.minimapGrid));
-    WriteVal(f_, L"minimap", L"entities", b(s.minimapEntities));
-    WriteVal(f_, L"minimap", L"heads", b(s.minimapHeads));
-    WriteVal(f_, L"minimap", L"players", b(s.minimapPlayers));
-    WriteVal(f_, L"minimap", L"animals", b(s.minimapAnimals));
-    WriteVal(f_, L"minimap", L"monsters", b(s.minimapMonsters));
 }
 
 std::vector<QuickCommand>& Config::Commands() { return g_commands; }
