@@ -766,110 +766,12 @@ void Hud::RenderCompass(bool edit) {
 
 // =====================================================================================
 //  Mini-map : vrai terrain en relief (hauteurs reelles echantillonnees et ombrees),
-//  grille alignee sur les chunks (16 blocs) et marqueurs des mobs/joueurs autour de soi.
+//  grille alignee sur les chunks (16 blocs). Volontairement SANS entites (pas de radar).
 //  Orientation "selon la vue" (le haut de la carte = la direction regardee) ou nord en haut.
 //  NB : couleurs = relief par hauteur (pas encore la couleur par type de bloc).
 // =====================================================================================
 namespace {
     inline long long MmKey(int x, int z) { return ((long long)(int)x << 32) | (unsigned int)(int)z; }
-
-    // ---- Visages pixel-art des mobs (8x8) ------------------------------------------------
-    // Dessines a la main facon Minecraft (PAS les textures de Mojang, pour le copyright) :
-    // pal[0] = couleur de fond de la tete ; '1'..'5' = details (yeux, bouche, museau...).
-    // '0' = fond (saute). Un seul petit sprite par type, rendu en quelques rects -> leger.
-    struct FaceSprite { ImU32 pal[6]; const char* px; };
-
-    // (les px sont 8 lignes de 8 caracteres concatenees)
-    static const FaceSprite F_CREEPER  = { { IM_COL32(94,124,71,255),  IM_COL32(20,30,20,255) },
-        "00000000" "01100110" "01100110" "00111100" "01100110" "01100110" "01011010" "00000000" };
-    static const FaceSprite F_ZOMBIE   = { { IM_COL32(76,130,74,255),  IM_COL32(26,42,28,255), IM_COL32(40,56,40,255) },
-        "00000000" "00000000" "01100110" "01100110" "00000000" "00222200" "00000000" "00000000" };
-    static const FaceSprite F_SKELETON = { { IM_COL32(202,202,196,255),IM_COL32(44,44,44,255) },
-        "00000000" "00000000" "01100110" "01100110" "00011000" "01111110" "00000000" "00000000" };
-    static const FaceSprite F_WSKEL    = { { IM_COL32(62,62,60,255),   IM_COL32(200,70,60,255) },
-        "00000000" "00000000" "01100110" "01100110" "00011000" "01111110" "00000000" "00000000" };
-    static const FaceSprite F_SPIDER   = { { IM_COL32(54,48,42,255),   IM_COL32(205,52,46,255), IM_COL32(26,22,18,255) },
-        "00000000" "10000001" "01000010" "00000000" "00022000" "00200200" "00000000" "00000000" };
-    static const FaceSprite F_ENDER    = { { IM_COL32(18,18,24,255),   IM_COL32(192,112,232,255) },
-        "00000000" "00000000" "00000000" "01111110" "00000000" "00000000" "00000000" "00000000" };
-    static const FaceSprite F_COW      = { { IM_COL32(110,74,50,255),  IM_COL32(228,226,220,255), IM_COL32(40,30,24,255) },
-        "11000011" "11000011" "00200200" "00000000" "00022000" "00222200" "00022000" "00000000" };
-    static const FaceSprite F_PIG      = { { IM_COL32(230,152,162,255),IM_COL32(212,120,136,255), IM_COL32(60,40,46,255) },
-        "00000000" "00000000" "02000020" "00000000" "00111100" "00121200" "00111100" "00000000" };
-    static const FaceSprite F_SHEEP    = { { IM_COL32(234,230,220,255),IM_COL32(220,200,184,255), IM_COL32(50,44,40,255) },
-        "00000000" "00000000" "00111100" "01222210" "01211210" "00111100" "00000000" "00000000" };
-    static const FaceSprite F_CHICKEN  = { { IM_COL32(236,236,230,255),IM_COL32(230,152,60,255),  IM_COL32(202,54,54,255), IM_COL32(40,40,40,255) },
-        "00022000" "00000000" "30000003" "00011000" "00000000" "00000000" "00000000" "00000000" };
-    static const FaceSprite F_VILLAGER = { { IM_COL32(190,152,120,255),IM_COL32(150,112,88,255),  IM_COL32(50,40,34,255), IM_COL32(80,60,44,255) },
-        "00000000" "33000033" "00000000" "02000020" "00011000" "00011000" "00000000" "00000000" };
-    static const FaceSprite F_WOLF     = { { IM_COL32(216,210,200,255),IM_COL32(60,52,44,255),    IM_COL32(32,28,24,255) },
-        "10000001" "11000011" "01100110" "00000000" "00022000" "00200200" "00000000" "00000000" };
-    static const FaceSprite F_SLIME    = { { IM_COL32(120,200,110,255),IM_COL32(46,92,46,255) },
-        "00000000" "00000000" "01000010" "00000000" "00000000" "00011000" "00000000" "00000000" };
-    static const FaceSprite F_PLAYER   = { { IM_COL32(224,178,140,255),IM_COL32(74,48,30,255), IM_COL32(240,240,240,255), IM_COL32(74,96,160,255), IM_COL32(150,96,86,255) },
-        "11111111" "11111111" "00000000" "02200220" "03300330" "00000000" "00044000" "00000000" };
-    static const FaceSprite F_MONSTER  = { { IM_COL32(150,92,92,255),  IM_COL32(222,70,60,255) },
-        "00000000" "00000000" "01100110" "00000000" "00011000" "00000000" "00000000" "00000000" };
-    static const FaceSprite F_ANIMAL   = { { IM_COL32(200,180,150,255),IM_COL32(58,46,38,255) },
-        "00000000" "00000000" "01000010" "00000000" "00011000" "00000000" "00000000" "00000000" };
-
-    // true = entite NON vivante (item, projectile, vehicule, deco...) : a NE PAS afficher sur la
-    // carte. Les flags de vtable (EntityCategory) renvoient parfois "mob" a tort pour ces entites,
-    // donc on filtre par le TYPE reel. t est deja en minuscules.
-    inline bool IsNonCreatureType(const char* t) {
-        if (!t || !t[0]) return false;   // type illisible : on ne filtre pas (laisse passer)
-        static const char* bl[] = {
-            // items / orbes
-            "item", "xp_orb", "experience", "xp_bottle",
-            // projectiles
-            "arrow", "trident", "snowball", "egg", "ender_pearl", "eye_of_ender", "potion",
-            "fireball", "wither_skull", "shulker_bullet", "llama_spit", "fishing", "bobber",
-            "firework", "dragon_breath", "thrown",
-            // vehicules / blocs
-            "boat", "minecart", "tnt", "falling_block", "command_block",
-            // deco / effets
-            "armor_stand", "painting", "leash", "item_frame", "crystal", "fang",
-            "area_effect", "lightning", "marker", "npc", "agent", "balloon", "chalkboard",
-        };
-        for (const char* k : bl) if (std::strstr(t, k)) return true;
-        return false;
-    }
-
-    // Choisit le visage selon le TYPE reel de l'entite (ReadEntityType : "Zombie", "Cow"...).
-    inline const FaceSprite& PickFace(const char* t, int cat, bool isPlayer) {
-        if (isPlayer) return F_PLAYER;
-        char n[40]; int i = 0; for (; t[i] && i < 39; ++i) { char ch = t[i]; n[i] = (ch >= 'A' && ch <= 'Z') ? (char)(ch + 32) : ch; } n[i] = 0;
-        auto has = [&](const char* k) { return std::strstr(n, k) != nullptr; };
-        if (has("creeper"))                                     return F_CREEPER;
-        if (has("wither"))                                      return F_WSKEL;     // avant "skeleton"
-        if (has("skeleton") || has("stray"))                    return F_SKELETON;
-        if (has("zombie") || has("drowned") || has("husk") || has("zombi")) return F_ZOMBIE;
-        if (has("spider"))                                      return F_SPIDER;
-        if (has("enderman"))                                    return F_ENDER;
-        if (has("cow") || has("mooshroom"))                     return F_COW;
-        if (has("pig") || has("hoglin"))                        return F_PIG;
-        if (has("sheep"))                                       return F_SHEEP;
-        if (has("chicken"))                                     return F_CHICKEN;
-        if (has("villager") || has("wandering") || has("piglin")) return F_VILLAGER;
-        if (has("wolf") || has("fox") || has("dog"))            return F_WOLF;
-        if (has("slime") || has("cube"))                        return F_SLIME;
-        return (cat == 3) ? F_MONSTER : F_ANIMAL;   // type inconnu : fallback par categorie
-    }
-
-    // Dessine un visage pixel-art centre en (cx,cy), demi-cote = half.
-    inline void DrawFace(ImDrawList* dl, float cx, float cy, float half, const FaceSprite& f) {
-        dl->AddRectFilled(ImVec2(cx - half, cy - half + 1.f), ImVec2(cx + half + 1.f, cy + half + 1.f), IM_COL32(0, 0, 0, 120), 1.5f); // ombre
-        dl->AddRectFilled(ImVec2(cx - half, cy - half), ImVec2(cx + half, cy + half), f.pal[0], 1.5f);                                 // fond
-        const float cell = (2.f * half) / 8.f;
-        for (int r = 0; r < 8; ++r) for (int cc = 0; cc < 8; ++cc) {
-            const char ch = f.px[r * 8 + cc];
-            if (ch <= '0' || ch > '5') continue;
-            const ImU32 col = f.pal[ch - '0'];
-            const float x0 = cx - half + cc * cell, y0 = cy - half + r * cell;
-            dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + cell + 0.5f, y0 + cell + 0.5f), col);
-        }
-        dl->AddRect(ImVec2(cx - half, cy - half), ImVec2(cx + half, cy + half), IM_COL32(0, 0, 0, 180), 1.5f, 0, 1.f);                  // contour
-    }
 
     inline ImVec4 MmLerp(const ImVec4& a, const ImVec4& b, float t) {
         return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, 1.f);
@@ -1042,64 +944,6 @@ void Hud::RenderMinimap(bool edit) {
             }
         }
 
-        // --- Entites (mobs / joueurs) ---
-        if (s.minimapEntities) {
-            // La RESOLUTION (categorie via vtable + lecture du type + filtres) est COUTEUSE : on
-            // ne la fait qu'a ~20 Hz et on met en cache la liste a dessiner. Le rendu (chaque
-            // frame) ne fait que positionner les marqueurs avec le centre courant -> bien moins
-            // de travail par image sur les petits PC.
-            struct REnt { float x, z; int cat; bool isPlayer; char etype[40]; };
-            static REnt rents[256]; static int rn = 0; static uint64_t lastCol = 0;
-            const uint64_t nowMs = GetTickCount64();
-            if (nowMs - lastCol >= 50) {
-                lastCol = nowMs;
-                static Game::EntityInfo ents[256];
-                const int n = Game::CollectEntities(ents, 256);
-                void* self = Game::LocalPlayer();
-                rn = 0;
-                for (int i = 0; i < n && rn < 256; ++i) {
-                    if (ents[i].actor == self) continue;                // pas de marqueur sur soi
-                    const int cat = Game::EntityCategory(ents[i].actor);
-                    const bool isPlayer = (cat == 1) || ents[i].isPlayer;
-                    char etype[40] = "";
-                    if (!isPlayer) {
-                        Game::ReadEntityType(ents[i].actor, etype, sizeof(etype));
-                        char norm[40]; int k = 0;
-                        for (; etype[k] && k < 39; ++k) { char ch = etype[k]; if (ch == ' ') ch = '_'; else if (ch >= 'A' && ch <= 'Z') ch = (char)(ch + 32); norm[k] = ch; }
-                        norm[k] = 0;
-                        if (IsNonCreatureType(norm)) continue;          // item / projectile / vehicule / deco
-                        if (cat != 2 && cat != 3) continue;             // pas une creature reconnue
-                        if (cat == 2 && !s.minimapAnimals) continue;    // animaux (passifs)
-                        if (cat == 3 && !s.minimapMonsters) continue;   // monstres (hostiles)
-                    } else if (!s.minimapPlayers) continue;             // joueurs
-                    REnt& e = rents[rn++];
-                    e.x = ents[i].x; e.z = ents[i].z; e.cat = cat; e.isPlayer = isPlayer;
-                    int c2 = 0; for (; etype[c2] && c2 < 39; ++c2) e.etype[c2] = etype[c2]; e.etype[c2] = 0;
-                }
-            }
-            const float dotR = (std::max)(2.2f, 2.6f * scale);
-            for (int j = 0; j < rn; ++j) {
-                const float dx = rents[j].x - ex, dz = rents[j].z - ez;
-                if (dx * dx + dz * dz < 2.5f) continue;                 // trop proche du centre
-                if (fabsf(dx) > Rs || fabsf(dz) > Rs) continue;
-                float mx, my; toMap(dx, dz, mx, my);
-                const float px = c.x + mx * blockPx, py = c.y + my * blockPx;
-                { const float ddx = px - c.x, ddy = py - c.y;
-                  if (circle) { if (ddx * ddx + ddy * ddy > (radius - 3.f) * (radius - 3.f)) continue; }
-                  else if (fabsf(ddx) > radius - 2.f || fabsf(ddy) > radius - 2.f) continue; }
-                const bool isPlayer = rents[j].isPlayer; const int cat = rents[j].cat;
-                if (s.minimapHeads) {
-                    const float hs = (isPlayer ? 6.2f : 5.8f) * scale;
-                    DrawFace(dl, px, py, hs, PickFace(rents[j].etype, cat, isPlayer));
-                } else {
-                    ImU32 col = isPlayer ? IM_COL32(255, 255, 255, 255)
-                              : cat == 3 ? IM_COL32(239, 83, 80, 255)
-                                         : IM_COL32(118, 209, 110, 255);
-                    dl->AddCircleFilled(ImVec2(px, py), dotR + (isPlayer ? 0.8f : 0.f), col, 8);
-                    dl->AddCircle(ImVec2(px, py), dotR + (isPlayer ? 0.8f : 0.f), IM_COL32(0, 0, 0, 170), 8, 1.f);
-                }
-            }
-        }
     } else {
         // Apercu en edition hors partie : texte centre.
         const char* t = "Mini-map";

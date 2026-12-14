@@ -70,9 +70,6 @@ namespace Game {
     bool SurfaceHeight(int x, int z, int yTop, int yBottom, int& outY);
     // Comme SurfaceHeight + couleur de carte du bloc de surface (ImU32, 0 = inconnue -> relief).
     bool SurfaceColumn(int x, int z, int yTop, int yBottom, int& outY, uint32_t& outColor);
-    // Vue en coupe (grottes) : au niveau playerY, mur plein -> couleur du bloc ; espace ouvert ->
-    // couleur du sol assombrie ; vide profond -> presque noir. outColor toujours != 0 (jamais relief).
-    bool CaveColumn(int x, int z, int playerY, int& outY, uint32_t& outColor);
 
     // Mini-map (terrain) : echantillonnage fait sur le THREAD DU JEU (sur vis-a-vis des
     // chunks), lecture au rendu. MinimapSetActive est appele chaque image par le rendu pour

@@ -8,7 +8,6 @@
 #include "game/Game.h"
 #include "game/ItemRender.h"
 #include "modules/AutoSprint.h"
-#include "modules/HealthBars.h"
 #include "modules/Stats.h"
 #include "modules/Zoom.h"
 #include "modules/OwnNametag.h"
@@ -123,7 +122,6 @@ namespace {
         Game::Init();              // un echec ici n'empeche pas l'overlay (mode demo, FPS)
         ItemRender::Init();        // rendu des icones d'items via le moteur du jeu
         AutoSprint::Init();        // idem : sans offsets, le module est simplement inactif
-        HealthBars::Init();
         Stats::Init();
         Zoom::Init();
         OwnNametag::Init();
@@ -154,7 +152,6 @@ namespace {
         FocusGrab::Shutdown();
         Game::Shutdown();
         AutoSprint::Shutdown();
-        HealthBars::Shutdown();
         ThirdPersonNametag::Shutdown();
         Stats::Shutdown();
         Zoom::Shutdown();
