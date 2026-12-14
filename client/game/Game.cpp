@@ -164,10 +164,13 @@ namespace {
         }
         // Auto-sprint : on ecrit AVANT l'update (pour que la fonction traite le bit)
         // ET apres (pour qu'il tienne jusqu'au prochain tick). Thread du jeu.
+        // Appele aussi une fois apres la desactivation, pour relacher la touche.
         const bool sprint = Config::GetSettings().autoSprint;
-        if (sprint) Game::SetMoveSprint(true);
+        static bool s_prevSprint = false;
+        if (sprint || s_prevSprint) Game::SetMoveSprint(sprint);
         void* r = g_origPlayerHook(a1, a2, a3, a4);
-        if (sprint) Game::SetMoveSprint(true);
+        if (sprint || s_prevSprint) Game::SetMoveSprint(sprint);
+        s_prevSprint = sprint;
         // Memorise la position bloc du joueur (pour le diagnostic couleur, menu ouvert = pause).
         { void* lp = Game::LocalPlayer(); float px, py, pz;
           if (lp && Game::ReadEntityPos(lp, px, py, pz)) {
@@ -877,29 +880,43 @@ void Game::DiagSprint() {
     } __except (EXCEPTION_EXECUTE_HANDLER) { LOG_INFO("SPRINT: lecture crash"); }
 }
 
-// Auto-sprint : on force le bit "sprintDown" de rawInputState (et inputState) du
-// MoveInputComponent (hash 0x018B1887). Pour le jeu, c'est comme tenir la touche sprint.
+// Auto-sprint (1.26.70) : MoveInputComponent (hash 0x018B1887), rawInputState a +0x10 = bitset
+// uint32 : bit 0 SneakDown, bit 8 SprintDown, bits 9/10/13 UpLeft/UpRight/Up.
+// On simule la touche sprint UNIQUEMENT quand on avance sans etre accroupi, sinon on la relache
+// (sinon : animation de sprint a l'arret). Quand l'avance commence, on la laisse relachee un peu
+// plus d'un tick de jeu (50 ms) pour que le jeu voie un appui : il ne lance pas le sprint si la
+// touche etait deja tenue avant d'avancer.
 bool Game::SetMoveSprint(bool on) {
     void* lp = LocalPlayer();
     if (!lp) return false;
-    static unsigned int hashes[400];
-    static void* ptrs[400];
-    int nc = 0;
-    __try { nc = Nexus_ListComponents(lp, hashes, ptrs, 400); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-    ptrdiff_t raw = Config::GetOffsets().sprintOffset;         // octet de rawInputState.sprintDown
-    if (raw < 0) raw = 0x11;                                   // defaut ECS (offsets.ini peut avoir -1)
-    for (int i = 0; i < nc; ++i) {
-        if (hashes[i] != 0x018B1887u || !ptrs[i]) continue;
-        __try {
-            uint8_t* b = reinterpret_cast<uint8_t*>(ptrs[i]);
-            const uint8_t m = 0x01;                            // sprintDown = bit 0 de cet octet
-            if (on) b[raw] |= m;                               // on ecrit UNIQUEMENT sprintDown
-            else    b[raw] &= ~m;                              // (l'octet 0x01 = input "avancer")
-            return true;
-        } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    static void* s_lp = nullptr; static uint8_t* s_comp = nullptr; static ULONGLONG s_at = 0;
+    static bool s_wasFwd = false; static ULONGLONG s_fwdSince = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (lp != s_lp || !s_comp || now - s_at > 1000) {          // re-resolution (monde/respawn) 1x/s max
+        static unsigned int hashes[600];
+        static void* ptrs[600];
+        int nc = 0;
+        __try { nc = Nexus_ListComponents(lp, hashes, ptrs, 600); }
+        __except (EXCEPTION_EXECUTE_HANDLER) { s_comp = nullptr; return false; }
+        s_lp = lp; s_at = now; s_comp = nullptr;
+        for (int i = 0; i < nc; ++i)
+            if (hashes[i] == 0x018B1887u && ptrs[i]) { s_comp = reinterpret_cast<uint8_t*>(ptrs[i]); break; }
+        if (!s_comp) return false;
     }
-    return false;
+    const Offsets& o = Config::GetOffsets();
+    __try {
+        uint32_t* raw = reinterpret_cast<uint32_t*>(s_comp + o.sprintRawState);
+        const uint32_t flags = *raw;
+        const uint32_t sprintM = 1u << o.sprintBit;
+        const bool fwd   = (flags & o.sprintFwdMask) != 0;
+        const bool sneak = ((flags >> o.sprintSneakBit) & 1u) != 0;
+        const bool moving = on && fwd && !sneak;
+        if (moving && !s_wasFwd) s_fwdSince = now;
+        s_wasFwd = moving;
+        if (moving && now - s_fwdSince >= 60) *raw = flags | sprintM;   // appui maintenu
+        else                                  *raw = flags & ~sprintM;  // arret / accroupi / debut d'avance / desactive
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { s_comp = nullptr; return false; }
 }
 
 // BlockSource de la dimension du joueur.

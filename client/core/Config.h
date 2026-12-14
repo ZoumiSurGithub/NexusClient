@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <filesystem>
@@ -71,7 +72,12 @@ struct Offsets {
     // Auto-sprint : fonction appelee chaque tick qui met a jour l'etat des touches
     std::string sprintHookSig;
     int sprintHookArg = 0;
-    ptrdiff_t sprintOffset = -1;                  // bool "sprint enfonce" dans l'objet capture
+    ptrdiff_t sprintOffset = -1;                  // bool "sprint enfonce" dans l'objet capture (avant 1.26.70)
+    // 1.26.70 : MoveInputComponent -> rawInputState = bitset uint32 (voir Game::SetMoveSprint)
+    ptrdiff_t sprintRawState = 0x10;              // MoveInputComponent -> rawInputState
+    int       sprintBit      = 8;                 // SprintDown
+    uint32_t  sprintFwdMask  = 0x2600;            // Up(13) | UpLeft(9) | UpRight(10)
+    int       sprintSneakBit = 0;                 // SneakDown
 
     // Barres de vie : hook appele pour chaque entite (Actor*) + acces a ses donnees
     std::string entityHookSig;
@@ -93,10 +99,10 @@ struct Offsets {
     int       levelActorListVtIdx = 0x145;        // index vtable de Level::getRuntimeActorList()
     ptrdiff_t levelActorStorage   = 0x4B8;        // Level -> objet stockage d'acteurs
     ptrdiff_t actorResolverRva    = 0x32B47A0;    // RVA de la fonction qui resout un Actor* depuis une cle de noeud
-    ptrdiff_t actorStateVector    = 0x240;        // Actor -> StateVectorComponent* (pos = Vec3 a +0x0)
-    ptrdiff_t actorRotation       = 0x250;        // Actor -> ActorRotationComponent* (pitch,yaw a +0x0,+0x4)
+    ptrdiff_t actorStateVector    = 0x248;        // Actor -> StateVectorComponent* (pos = Vec3 a +0x0)
+    ptrdiff_t actorRotation       = 0x258;        // Actor -> ActorRotationComponent* (pitch,yaw a +0x0,+0x4)
     ptrdiff_t actorRenderPos      = 0x5B0;        // Actor -> position de rendu interpolee (Vec3) ; 0 = desactive
-    ptrdiff_t actorAABB           = 0x248;        // Actor -> AABBShapeComponent* (min Vec3 +0x0, max Vec3 +0xC) ; 0 = desactive
+    ptrdiff_t actorAABB           = 0x250;        // Actor -> AABBShapeComponent* (min Vec3 +0x0, max Vec3 +0xC) ; 0 = desactive
     ptrdiff_t actorNameTag        = 0x19E8;       // Actor -> std::string nametag distant (pseudo+codes) ; 0 = desactive
     // Occlusion (raycast de blocs, indices vtable) :
     int clientRegionVtIdx = 0x1D;                 // ClientInstance::getRegion() -> BlockSource* (avant 1.26.70)

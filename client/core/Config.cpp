@@ -177,10 +177,10 @@ void Config::LoadOffsets() {
     o.levelActorListVtIdx  = static_cast<int>(ReadInt(f.c_str(), L"entities", L"vtable_getRuntimeActorList", 0x145));
     o.levelActorStorage    = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"level_actor_storage", 0x4B8));
     o.actorResolverRva     = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_resolver_rva", 0x32B47A0));
-    o.actorStateVector     = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_statevector", 0x240));
-    o.actorRotation        = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_rotation", 0x250));
+    o.actorStateVector     = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_statevector", 0x248));
+    o.actorRotation        = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_rotation", 0x258));
     o.actorRenderPos       = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_renderpos", 0x5B0));
-    o.actorAABB            = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_aabb", 0x248));
+    o.actorAABB            = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_aabb", 0x250));
     o.actorNameTag         = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"entities", L"actor_nametag", 0x19E8));
     o.clientRegionVtIdx    = ReadInt(f.c_str(), L"entities", L"client_region_vtidx", 0x1D);
     o.bsGetBlockVtIdx      = ReadInt(f.c_str(), L"entities", L"bs_getblock_vtidx", 0x2);
@@ -215,6 +215,10 @@ void Config::LoadOffsets() {
     o.sprintHookSig = ReadStr(f.c_str(), L"autosprint", L"hook_signature");
     o.sprintHookArg = static_cast<int>(ReadInt(f.c_str(), L"autosprint", L"hook_argument", 0));
     o.sprintOffset  = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"autosprint", L"sprint_offset", 0x11));
+    o.sprintRawState = static_cast<ptrdiff_t>(ReadInt(f.c_str(), L"autosprint", L"raw_state_offset", 0x10));
+    o.sprintBit      = static_cast<int>(ReadInt(f.c_str(), L"autosprint", L"sprint_bit", 8));
+    o.sprintFwdMask  = static_cast<uint32_t>(ReadInt(f.c_str(), L"autosprint", L"forward_mask", 0x2600));
+    o.sprintSneakBit = static_cast<int>(ReadInt(f.c_str(), L"autosprint", L"sneak_bit", 0));
 
     // --- [pointers] : chaines module+offsets (vie, durabilite d'armure) ---------
     auto readPtrChain = [&](const wchar_t* key, PtrChain& pc) {
