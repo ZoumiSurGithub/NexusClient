@@ -4,6 +4,7 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "Ui.h"
 #include "modules/Waypoints.h"
+#include "modules/Session.h"
 #include "Client.h"
 #include "Credits.h"
 #include "core/Config.h"
@@ -657,6 +658,65 @@ namespace {
         ImGui::TextDisabled("Une notification apparaît une fois par objet, jusqu'à sa réparation.");
     }
 
+    void BodyCrosshair(Settings& s) {
+        static const char* styles[] = { "Croix", "Point", "Cercle", "Croix + point" };
+        RowLabel("Forme");       Segmented("chstyle", &s.crosshairStyle, styles, 4);
+        RowLabel("Taille");      ImGui::SliderFloat("##chsize", &s.crosshairSize, 2.f, 30.f, "%.0f px");
+        RowLabel("Épaisseur");   ImGui::SliderFloat("##chth", &s.crosshairThickness, 1.f, 6.f, "%.1f px");
+        if (s.crosshairStyle == 0 || s.crosshairStyle == 3) {
+            RowLabel("Écart");   ImGui::SliderFloat("##chgap", &s.crosshairGap, 0.f, 15.f, "%.0f px");
+        }
+        RowToggle("Couleur d'accent", &s.crosshairAccent);
+        if (!s.crosshairAccent) {
+            RowLabel("Couleur");
+            ImGui::ColorEdit4("##chcol", s.crosshairColor, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_AlphaBar);
+        } else {
+            RowLabel("Opacité"); ImGui::SliderFloat("##chalpha", &s.crosshairColor[3], 0.2f, 1.f, "%.2f");
+        }
+        RowToggle("Contour noir", &s.crosshairOutline);
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Se dessine par-dessus le réticule du jeu, seulement en jeu (pas dans l'inventaire ni le chat).");
+        ImGui::PopTextWrapPos();
+    }
+
+    void BodyItemCounter(Settings& s) {
+        PosControls("itemcount", s.itemCountAnchor, s.itemCountMargin, s.itemCountHotbarY, &s.itemCountScale, 0.6f, 3.0f, &s.itemCountBgAlpha);
+        RowToggle("Totems d'immortalité", &s.itemCountTotems);
+        RowToggle("Perles de l'Ender", &s.itemCountPearls);
+        RowToggle("Flèches", &s.itemCountArrows);
+        RowToggle("Pommes dorées (et enchantées)", &s.itemCountGapples);
+        RowLabel("Autre objet (id)");
+        ImGui::InputTextWithHint("##itemcustom", "ex. cobblestone", &s.itemCountCustom);
+        RowLabel("Alerte à");    ImGui::SliderInt("##itemlow", &s.itemCountLow, 0, 16, s.itemCountLow == 0 ? "jamais" : "%d ou moins");
+        RowToggle("Masquer les objets absents", &s.itemCountHideZero);
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Compte les 36 cases de l'inventaire (pas la seconde main).");
+        ImGui::PopTextWrapPos();
+    }
+
+    void BodySessionStats(Settings& s) {
+        PosControls("stats", s.statsAnchor, s.statsMargin, s.statsHotbarY, &s.statsScale, 0.6f, 3.0f, &s.statsBgAlpha);
+        RowToggle("Durée", &s.statsTime);
+        RowToggle("Distance parcourue", &s.statsDistance);
+        RowToggle("Morts", &s.statsDeaths);
+        ImGui::TextDisabled("Remis à zéro à chaque entrée dans un monde.");
+    }
+
+    void BodyStopwatch(Settings& s) {
+        PosControls("stopwatch", s.stopwatchAnchor, s.stopwatchMargin, s.stopwatchHotbarY, &s.stopwatchScale, 0.6f, 3.0f, &s.stopwatchBgAlpha);
+        RowLabel("Démarrer / arrêter");  KeyBindButton("swkey", &s.stopwatchKey);
+        RowLabel("Remettre à zéro");     KeyBindButton("swreset", &s.stopwatchResetKey);
+    }
+
+    void BodyModuleList(Settings& s) {
+        PosControls("modulelist", s.moduleListAnchor, s.moduleListMargin, s.moduleListHotbarY, &s.moduleListScale, 0.6f, 3.0f, &s.moduleListBgAlpha);
+        ImGui::TextDisabled("Alignée à droite quand elle est sur la moitié droite de l'écran.");
+    }
+
+    void BodyPauseReminder(Settings& s) {
+        RowLabel("Toutes les");  ImGui::SliderInt("##pausemin", &s.pauseReminderMinutes, 15, 180, "%d min");
+    }
+
     void BodyCooldowns(Settings& s) {
         PosControls("cooldown", s.cooldownAnchor, s.cooldownMargin, s.cooldownHotbarY, &s.cooldownScale, 0.6f, 3.0f, &s.cooldownBgAlpha);
         RowToggle("Barre de progression", &s.cooldownBar);
@@ -683,6 +743,13 @@ namespace {
     const char* DescCooldowns() { return "Secondes restantes avant de pouvoir réutiliser une perle, une corne, une lance..."; }
     const char* DescServer()    { return "Adresse, ping et nombre de joueurs du serveur."; }
     const char* DescWaypoints() { return "Enregistre des positions avec une touche et suis la flèche pour y revenir."; }
+    const char* DescCrosshair() { return "Réticule à ton goût : forme, taille, couleur et contour."; }
+    const char* DescItemCount() { return "Nombre de totems, perles, flèches et pommes dorées dans ton inventaire."; }
+    const char* DescStats()     { return "Durée, distance parcourue et morts de la session."; }
+    const char* DescStopwatch() { return "Chronomètre au clavier, pour un parcours ou un speedrun."; }
+    const char* DescModList()   { return "Liste des modules activés, dans un coin de l'écran."; }
+    const char* DescPause()     { return "Notification qui te rappelle de faire une pause."; }
+    const char* DescDeathShot() { return "Capture d'écran automatique à ta mort, coordonnées dans le nom du fichier."; }
     const char* DescDura()      { return "Notification quand ton armure ou ton outil est presque cassé."; }
 
     // ---- Pages ------------------------------------------------------------------
@@ -1396,6 +1463,13 @@ namespace {
         { "server",   0, "Infos serveur",           DescServer,     [](Settings& s) { return &s.serverInfoEnabled; }, nullptr,                       0, false, IcGlobe,    BodyServerInfo },
         { "waypoints",1, "Points de repère",        DescWaypoints,  [](Settings& s) { return &s.waypointsEnabled; },  nullptr,                       0, false, IcCompass,  BodyWaypoints },
         { "dura",     2, "Alerte de durabilité",    DescDura,       [](Settings& s) { return &s.duraAlertEnabled; },  nullptr,                       0, false, IcShield,   BodyDurabilityAlert },
+        { "crosshair",0, "Réticule",                DescCrosshair,  [](Settings& s) { return &s.crosshairEnabled; },  nullptr,                       0, false, IcZoom,     BodyCrosshair },
+        { "itemcount",0, "Compteur d'objets",       DescItemCount,  [](Settings& s) { return &s.itemCountEnabled; },  nullptr,                       0, false, IcList,     BodyItemCounter },
+        { "stats",    0, "Statistiques de session", DescStats,      [](Settings& s) { return &s.statsEnabled; },      nullptr,                       0, false, IcPulse,    BodySessionStats },
+        { "stopwatch",0, "Chronomètre",             DescStopwatch,  [](Settings& s) { return &s.stopwatchEnabled; },  nullptr,                       0, false, IcClock,    BodyStopwatch },
+        { "modlist",  0, "Liste des modules",       DescModList,    [](Settings& s) { return &s.moduleListEnabled; }, nullptr,                       0, false, IcHud,      BodyModuleList },
+        { "pause",    2, "Rappel de pause",         DescPause,      [](Settings& s) { return &s.pauseReminderEnabled; }, nullptr,                    0, false, IcClock,    BodyPauseReminder },
+        { "deathshot",2, "Capture à la mort",       DescDeathShot,  [](Settings& s) { return &s.deathShotEnabled; },  nullptr,                       0, false, IcCamera,   nullptr },
     };
     constexpr int kModuleCount = IM_ARRAYSIZE(kModules);
 
@@ -1614,6 +1688,7 @@ void Ui::Render() {
     Hud::RenderZoom(open);
     Hud::RenderCompass(open);      // bande boussole (N/E/S/O)
     Hud::RenderMinimap(open);      // mini-map (terrain + chunks + entites)
+    Session::Update();             // duree, distance, morts (avant les modules qui l'utilisent)
     Waypoints::Update(open);       // touche "enregistrer" + point de mort
     Hud::RenderCoords(open);
     Hud::RenderKeystrokes(open);
@@ -1622,6 +1697,11 @@ void Ui::Render() {
     Hud::RenderWaypoint(open);
     Hud::RenderCooldowns(open);
     Hud::RenderServerInfo(open);
+    Hud::RenderCrosshair(open);
+    Hud::RenderItemCounter(open);
+    Hud::RenderSessionStats(open);
+    Hud::RenderStopwatch(open);
+    Hud::RenderModuleList(open);
     Hud::RenderNotifications();    // repere enregistre, alerte de durabilite
     Hud::RenderWelcome();          // message d'accueil a l'arrivee dans un monde/serveur
     Hud::RenderScreenshotToast();  // confirmation (flash + toast) apres une capture d'ecran

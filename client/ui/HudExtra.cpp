@@ -10,12 +10,19 @@
 #include "modules/Waypoints.h"
 #include "modules/Cooldowns.h"
 #include "modules/Network.h"
+#include "modules/Session.h"
+#include "modules/Screenshot.h"
+#include "modules/ChatOverlay.h"
+#include "hooks/InputHook.h"
+#include <string>
+#include <vector>
 #include <windows.h>
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <cctype>
 #include <iterator>
 
 namespace {
@@ -47,13 +54,6 @@ namespace {
         return snap;
     }
 
-    // Duree de la session en jeu : depuis l'apparition du joueur local.
-    unsigned long long g_sessionStart = 0;
-    void TrackSession() {
-        const bool in = Game::LocalPlayer() != nullptr;
-        if (in && !g_sessionStart) g_sessionStart = GetTickCount64();
-        if (!in) g_sessionStart = 0;
-    }
 }
 
 // =====================================================================================
@@ -180,7 +180,6 @@ void Hud::RenderKeystrokes(bool edit) {
 //  Horloge
 // =====================================================================================
 void Hud::RenderClock(bool edit) {
-    TrackSession();
     Settings& s = Config::GetSettings();
     if (!s.clockEnabled) return;
     const float scale = s.clockScale * HudKit::ResFactor();
@@ -199,8 +198,8 @@ void Hud::RenderClock(bool edit) {
     }
     ImGui::TextColored(Accent(), "%s", buf);
     if (s.clockSession) {
-        unsigned long long secs = g_sessionStart ? (GetTickCount64() - g_sessionStart) / 1000ULL : (edit ? 754ULL : 0ULL);
-        if (g_sessionStart || edit) {
+        unsigned long long secs = Session::Active() ? (unsigned long long)Session::Seconds() : (edit ? 754ULL : 0ULL);
+        if (Session::Active() || edit) {
             ImGui::SameLine(0.f, 8.f * scale);
             const unsigned h = (unsigned)(secs / 3600), m = (unsigned)(secs / 60 % 60), sec = (unsigned)(secs % 60);
             if (h) ImGui::TextColored(ImVec4(1, 1, 1, 0.6f), "%uh%02u", h, m);
@@ -384,6 +383,43 @@ namespace {
     }
 }
 
+namespace {
+    // Rappel de pause + capture a la mort (evenements de session).
+    void CheckSessionEvents() {
+        const Settings& s = Config::GetSettings();
+        // Rappel de pause : a chaque palier de N minutes de session.
+        static long long lastStep = 0;
+        if (!Session::Active()) lastStep = 0;
+        else if (s.pauseReminderEnabled && s.pauseReminderMinutes > 0) {
+            const long long step = (long long)(Session::Seconds() / (60.0 * s.pauseReminderMinutes));
+            if (step > lastStep) {
+                lastStep = step;
+                const long long mins = step * s.pauseReminderMinutes;
+                char buf[128];
+                if (mins >= 60 && mins % 60 == 0) snprintf(buf, sizeof(buf), "Tu joues depuis %lld h : pense \xC3\xA0 faire une pause.", mins / 60);
+                else if (mins >= 60) snprintf(buf, sizeof(buf), "Tu joues depuis %lld h %02lld : pense \xC3\xA0 faire une pause.", mins / 60, mins % 60);
+                else snprintf(buf, sizeof(buf), "Tu joues depuis %lld min : pense \xC3\xA0 faire une pause.", mins);
+                PushToast(buf, false);
+            }
+        } else {
+            lastStep = (long long)(Session::Seconds() / 60.0 / (std::max)(1, s.pauseReminderMinutes));
+        }
+
+        // Capture a la mort : 0,6 s apres la mort (l'ecran de mort est alors affiche).
+        static unsigned long long seen = Session::LastDeathTick();
+        static unsigned long long pending = 0;
+        const unsigned long long d = Session::LastDeathTick();
+        if (d != seen) { seen = d; if (s.deathShotEnabled) pending = d + 600; }
+        if (pending && GetTickCount64() >= pending) {
+            pending = 0;
+            int x, y, z; Session::LastDeathPos(x, y, z);
+            wchar_t suffix[64];
+            swprintf(suffix, 64, L"_mort_%d_%d_%d", x, y, z);
+            Screenshot::RequestCaptureNamed(suffix);
+        }
+    }
+}
+
 void Hud::RenderNotifications() {
     static unsigned long long seenWaypoint = 0;
     const unsigned long long wp = Waypoints::LastAddedTick();
@@ -394,6 +430,7 @@ void Hud::RenderNotifications() {
         PushToast(buf, false);
     }
     CheckDurability();
+    CheckSessionEvents();
     DrawToast();
 }
 
@@ -494,6 +531,241 @@ void Hud::RenderServerInfo(bool edit) {
         ImGui::SameLine(0.f, 3.f * scale);
         if (srv.maxPlayers > 0) ImGui::TextColored(dim, "/ %d joueurs", srv.maxPlayers);
         else                    ImGui::TextColored(dim, "joueurs");
+    }
+    HudKit::End();
+}
+
+// =====================================================================================
+//  Reticule personnalise
+// =====================================================================================
+void Hud::RenderCrosshair(bool edit) {
+    const Settings& s = Config::GetSettings();
+    if (!s.crosshairEnabled) return;
+    // En jeu seulement (pas dans l'inventaire, le chat, la pause) ; apercu quand le menu est ouvert.
+    if (!edit && (!Game::LocalPlayer() || !ChatOverlay::GameHasMouse())) return;
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    const ImVec2 disp = ImGui::GetIO().DisplaySize;
+    const ImVec2 c(std::floor(disp.x * 0.5f) + 0.5f, std::floor(disp.y * 0.5f) + 0.5f);
+    const float k = HudKit::ResFactor();
+    const float len = s.crosshairSize * k, th = (std::max)(1.f, s.crosshairThickness * k), gap = s.crosshairGap * k;
+    const ImVec4 col4 = s.crosshairAccent ? Ui::AccentColor(s.crosshairColor[3])
+                                          : ImVec4(s.crosshairColor[0], s.crosshairColor[1], s.crosshairColor[2], s.crosshairColor[3]);
+    const ImU32 col = ImGui::ColorConvertFloat4ToU32(col4);
+    const ImU32 out = IM_COL32(0, 0, 0, (int)(200 * col4.w));
+    const bool cross = s.crosshairStyle == 0 || s.crosshairStyle == 3;
+    const bool dot = s.crosshairStyle == 1 || s.crosshairStyle == 3;
+    const bool circle = s.crosshairStyle == 2;
+    auto bar = [&](ImVec2 a, ImVec2 b) {
+        if (s.crosshairOutline) dl->AddRectFilled(ImVec2(a.x - 1.f, a.y - 1.f), ImVec2(b.x + 1.f, b.y + 1.f), out);
+        dl->AddRectFilled(a, b, col);
+    };
+    const float h = th * 0.5f;
+    if (cross) {
+        bar(ImVec2(c.x - gap - len, c.y - h), ImVec2(c.x - gap, c.y + h));
+        bar(ImVec2(c.x + gap, c.y - h), ImVec2(c.x + gap + len, c.y + h));
+        bar(ImVec2(c.x - h, c.y - gap - len), ImVec2(c.x + h, c.y - gap));
+        bar(ImVec2(c.x - h, c.y + gap), ImVec2(c.x + h, c.y + gap + len));
+    }
+    if (dot) {
+        const float r = (std::max)(1.f, th);
+        if (s.crosshairOutline) dl->AddCircleFilled(c, r + 1.f, out, 16);
+        dl->AddCircleFilled(c, r, col, 16);
+    }
+    if (circle) {
+        if (s.crosshairOutline) dl->AddCircle(c, len, out, 32, th + 2.f);
+        dl->AddCircle(c, len, col, 32, th);
+    }
+}
+
+// =====================================================================================
+//  Compteur d'objets (inventaire)
+// =====================================================================================
+namespace {
+    std::string NormalizeId(std::string v) {
+        if (auto p = v.find(':'); p != std::string::npos) v.erase(0, p + 1);
+        for (char& ch : v) ch = ch == '_' ? ' ' : (char)std::tolower((unsigned char)ch);
+        while (!v.empty() && v.back() == ' ') v.pop_back();
+        while (!v.empty() && v.front() == ' ') v.erase(v.begin());
+        return v;
+    }
+}
+
+void Hud::RenderItemCounter(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!s.itemCountEnabled) return;
+    struct Row { const char* label; const char* id; bool* on; };
+    const std::string custom = NormalizeId(s.itemCountCustom);
+    Row rows[] = {
+        { "Totems",          "totem of undying",       &s.itemCountTotems },
+        { "Perles",          "ender pearl",            &s.itemCountPearls },
+        { "Fl\xC3\xA8" "ches", "arrow",                &s.itemCountArrows },
+        { "Pommes dor\xC3\xA9" "es", "golden apple",   &s.itemCountGapples },
+        { "Pommes enchant\xC3\xA9" "es", "enchanted golden apple", &s.itemCountGapples },
+    };
+    constexpr int kRows = sizeof(rows) / sizeof(rows[0]);
+    const char* ids[kRows + 1];
+    for (int i = 0; i < kRows; ++i) ids[i] = rows[i].id;
+    ids[kRows] = custom.empty() ? nullptr : custom.c_str();
+
+    // Lecture toutes les 0,4 s (36 cases a lire).
+    static int counts[kRows + 1] = {};
+    static int prev[kRows + 1];
+    static bool havePrev = false;
+    static double lastRead = -1.0;
+    static bool ok = false;
+    const double now = ImGui::GetTime();
+    if (lastRead < 0.0 || now - lastRead > 0.4) {
+        lastRead = now;
+        ok = Game::LocalPlayer() && Game::CountItems(ids, kRows + 1, counts);
+        if (ok && s.itemCountLow > 0) {
+            // Alerte : on passe sous le seuil (et on en avait plus avant).
+            if (havePrev)
+                for (int i = 0; i <= kRows; ++i) {
+                    const bool on = i < kRows ? *rows[i].on : ids[kRows] != nullptr;
+                    if (!on) continue;
+                    if (counts[i] <= s.itemCountLow && prev[i] > s.itemCountLow) {
+                        char buf[128];
+                        const char* label = i < kRows ? rows[i].label : s.itemCountCustom.c_str();
+                        if (counts[i] == 0) snprintf(buf, sizeof(buf), "Plus aucun objet : %s", label);
+                        else snprintf(buf, sizeof(buf), "Plus que %d : %s", counts[i], label);
+                        PushToast(buf, true);
+                    }
+                }
+            for (int i = 0; i <= kRows; ++i) prev[i] = counts[i];
+            havePrev = true;
+        }
+        if (!ok) havePrev = false;
+    }
+    if (!ok && !edit) return;
+
+    const float scale = s.itemCountScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##itemcount", s.itemCountAnchor, s.itemCountMargin, s.itemCountHotbarY,
+                               s.itemCountX, s.itemCountY, scale, true, edit, s.itemCountBgAlpha)) { HudKit::End(); return; }
+    static const int demo[kRows + 1] = { 2, 14, 63, 8, 1, 128 };
+    bool any = false;
+    for (int i = 0; i <= kRows; ++i) {
+        const bool on = i < kRows ? *rows[i].on : ids[kRows] != nullptr;
+        if (!on) continue;
+        const int v = ok ? counts[i] : demo[i];
+        if (s.itemCountHideZero && v == 0) continue;
+        const bool low = s.itemCountLow > 0 && v <= s.itemCountLow;
+        ImGui::TextColored(low ? ImVec4(0.95f, 0.35f, 0.32f, 1.f) : Accent(), "%d", v);
+        ImGui::SameLine(0.f, 6.f * scale);
+        ImGui::TextUnformatted(i < kRows ? rows[i].label : s.itemCountCustom.c_str());
+        any = true;
+    }
+    if (!any) ImGui::TextDisabled("Aucun objet suivi");
+    HudKit::End();
+}
+
+// =====================================================================================
+//  Statistiques de session
+// =====================================================================================
+void Hud::RenderSessionStats(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!s.statsEnabled) return;
+    if (!Session::Active() && !edit) return;
+    if (!s.statsDistance && !s.statsDeaths && !s.statsTime) return;
+    const float scale = s.statsScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##sessionstats", s.statsAnchor, s.statsMargin, s.statsHotbarY,
+                               s.statsX, s.statsY, scale, true, edit, s.statsBgAlpha)) { HudKit::End(); return; }
+    const bool live = Session::Active();
+    const ImVec4 dim(1.f, 1.f, 1.f, 0.6f);
+    if (s.statsTime) {
+        const unsigned long long secs = live ? (unsigned long long)Session::Seconds() : 2712ULL;
+        ImGui::TextColored(dim, "Session"); ImGui::SameLine(0.f, 6.f * scale);
+        ImGui::TextColored(Accent(), "%llu:%02llu:%02llu", secs / 3600, secs / 60 % 60, secs % 60);
+    }
+    if (s.statsDistance) {
+        const double d = live ? Session::Distance() : 1843.0;
+        ImGui::TextColored(dim, "Distance"); ImGui::SameLine(0.f, 6.f * scale);
+        if (d >= 1000.0) ImGui::TextColored(Accent(), "%.2f km", d / 1000.0);
+        else             ImGui::TextColored(Accent(), "%.0f blocs", d);
+    }
+    if (s.statsDeaths) {
+        ImGui::TextColored(dim, "Morts"); ImGui::SameLine(0.f, 6.f * scale);
+        ImGui::TextColored(Accent(), "%d", live ? Session::Deaths() : 1);
+    }
+    HudKit::End();
+}
+
+// =====================================================================================
+//  Chronometre
+// =====================================================================================
+void Hud::RenderStopwatch(bool edit) {
+    Settings& s = Config::GetSettings();
+    static bool running = false;
+    static unsigned long long startTick = 0, accum = 0;
+    static bool keyWas = false, resetWas = false;
+    if (!s.stopwatchEnabled) { keyWas = resetWas = false; return; }
+
+    const HWND game = InputHook::Window();
+    const bool live = !edit && game && GetForegroundWindow() == game && !ChatOverlay::IsChatOpen();
+    const bool k = live && s.stopwatchKey > 0 && (GetAsyncKeyState(s.stopwatchKey) & 0x8000) != 0;
+    const bool r = live && s.stopwatchResetKey > 0 && (GetAsyncKeyState(s.stopwatchResetKey) & 0x8000) != 0;
+    const unsigned long long now = GetTickCount64();
+    if (k && !keyWas) {
+        if (running) { accum += now - startTick; running = false; }
+        else { startTick = now; running = true; }
+    }
+    if (r && !resetWas) { running = false; accum = 0; }
+    keyWas = k; resetWas = r;
+
+    const unsigned long long ms = accum + (running ? now - startTick : 0);
+    if (!edit && ms == 0 && !running) return;   // cache tant qu'il n'a jamais tourne
+    const float scale = s.stopwatchScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##stopwatch", s.stopwatchAnchor, s.stopwatchMargin, s.stopwatchHotbarY,
+                               s.stopwatchX, s.stopwatchY, scale, true, edit, s.stopwatchBgAlpha)) { HudKit::End(); return; }
+    const unsigned long long shown = (edit && ms == 0) ? 83420ULL : ms;
+    const unsigned long long m = shown / 60000, sec = shown / 1000 % 60, cs = shown / 10 % 100;
+    const ImVec4 col = running ? Accent() : ImVec4(1.f, 1.f, 1.f, 0.75f);
+    if (m >= 60) ImGui::TextColored(col, "%llu:%02llu:%02llu.%02llu", m / 60, m % 60, sec, cs);
+    else         ImGui::TextColored(col, "%02llu:%02llu.%02llu", m, sec, cs);
+    if (!running && ms > 0) { ImGui::SameLine(0.f, 6.f * scale); ImGui::TextColored(ImVec4(1, 1, 1, 0.5f), "pause"); }
+    HudKit::End();
+}
+
+// =====================================================================================
+//  Liste des modules actifs
+// =====================================================================================
+void Hud::RenderModuleList(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!s.moduleListEnabled) return;
+    if (!edit && !Game::LocalPlayer()) return;
+    struct M { const char* name; bool on; };
+    const M mods[] = {
+        { "FPS", s.fpsEnabled }, { "CPS & Combo", s.cpsComboEnabled }, { "Armure", s.armorEnabled },
+        { "Boussole", s.compassEnabled }, { "Mini-map", s.minimapEnabled }, { "Barres de vie", s.healthEnabled },
+        { "Zoom", s.zoomEnabled }, { "Nametag F5", s.thirdPersonNametag }, { "Auto-sprint", s.autoSprint },
+        { "Capture", s.screenshotEnabled }, { "Coordonn\xC3\xA9" "es", s.coordsEnabled }, { "Touches", s.keysEnabled },
+        { "Horloge", s.clockEnabled }, { "Vitesse", s.speedEnabled }, { "Recharge", s.cooldownEnabled },
+        { "Infos serveur", s.serverInfoEnabled }, { "Rep\xC3\xA8res", s.waypointsEnabled }, { "Alerte durabilit\xC3\xA9", s.duraAlertEnabled },
+        { "R\xC3\xA9ticule", s.crosshairEnabled }, { "Compteur d'objets", s.itemCountEnabled }, { "Stats", s.statsEnabled },
+        { "Chronom\xC3\xA8tre", s.stopwatchEnabled }, { "Rappel de pause", s.pauseReminderEnabled }, { "Capture \xC3\xA0 la mort", s.deathShotEnabled },
+    };
+    std::vector<const char*> on;
+    for (const M& m : mods) if (m.on) on.push_back(m.name);
+    if (on.empty()) return;
+    std::sort(on.begin(), on.end(), [](const char* a, const char* b) {
+        return ImGui::CalcTextSize(a).x > ImGui::CalcTextSize(b).x;
+    });
+    const float scale = s.moduleListScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##modulelist", s.moduleListAnchor, s.moduleListMargin, s.moduleListHotbarY,
+                               s.moduleListX, s.moduleListY, scale, s.moduleListBgAlpha > 0.01f, edit, s.moduleListBgAlpha)) { HudKit::End(); return; }
+    // Aligne a droite si la liste est sur la moitie droite de l'ecran.
+    const bool right = ImGui::GetWindowPos().x + ImGui::GetWindowSize().x * 0.5f > ImGui::GetIO().DisplaySize.x * 0.5f;
+    const float w = ImGui::CalcTextSize(on[0]).x;
+    const double t = ImGui::GetTime();
+    for (size_t i = 0; i < on.size(); ++i) {
+        const float tw = ImGui::CalcTextSize(on[i]).x;
+        if (right) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (w - tw));
+        // Degrade leger le long de la liste, a partir de l'accent.
+        ImVec4 c = Accent();
+        const float f = 0.75f + 0.25f * (float)std::sin(t * 2.0 - i * 0.5);
+        c.x *= f; c.y *= f; c.z *= f;
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddText(ImVec2(p.x + 1.f, p.y + 1.f), IM_COL32(0, 0, 0, 160), on[i]);
+        ImGui::TextColored(c, "%s", on[i]);
     }
     HudKit::End();
 }

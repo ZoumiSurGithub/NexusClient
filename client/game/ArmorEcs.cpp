@@ -146,3 +146,30 @@ int Nexus_CountMatching(void* localPlayer, const NxItemCfg* cfg, void* refStack)
     }
     return total;
 }
+
+int Nexus_CountByIds(void* localPlayer, const NxItemCfg* cfg, const char* const* ids, int n, int* counts) {
+    for (int i = 0; i < n; ++i) counts[i] = 0;
+    if (!localPlayer) return 0;
+    void* supplies = *reinterpret_cast<void**>(reinterpret_cast<char*>(localPlayer) + cfg->suppliesOff);
+    if (!supplies) return 0;
+    void* inv = *reinterpret_cast<void**>(reinterpret_cast<char*>(supplies) + cfg->invOff);
+    if (!inv) return 0;
+    int found = 0;
+    char id[64];
+    for (int slot = 0; slot < 36; ++slot) {
+        void* st = callV<void*, int>(inv, cfg->getItemIndex, slot);
+        if (!st) continue;
+        void** ip = *reinterpret_cast<void***>(reinterpret_cast<char*>(st) + cfg->itemPtrOff);
+        if (!ip || !*ip) continue;
+        const int cnt = *reinterpret_cast<uint8_t*>(reinterpret_cast<char*>(st) + cfg->itemCountOff);
+        if (cnt <= 0) continue;
+        readStdString(reinterpret_cast<char*>(*ip) + cfg->itemIdStrOff, id, sizeof(id));
+        // "minecraft:ender pearl" -> "ender pearl"
+        const char* bare = id;
+        if (const char* c = std::strchr(id, ':')) bare = c + 1;
+        for (int i = 0; i < n; ++i) {
+            if (ids[i] && std::strcmp(bare, ids[i]) == 0) { counts[i] += cnt; ++found; }
+        }
+    }
+    return found;
+}

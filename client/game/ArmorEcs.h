@@ -35,6 +35,8 @@ void* Nexus_GetArmorStack(void* localPlayer, int slot, int getItemIndex);
 void* Nexus_GetHeldStack(void* localPlayer, const NxItemCfg* cfg);
 // Compte total d'exemplaires du MEME item que 'refStack' dans l'inventaire (36 slots),
 // compare par pointeur Item* (meme type, enchantements/durabilite ignores). 0 si indispo.
+// Total dans l'inventaire (36 cases) de chaque id (ex. "ender pearl", sans prefixe, espaces).
+int   Nexus_CountByIds(void* localPlayer, const NxItemCfg* cfg, const char* const* ids, int n, int* counts);
 int   Nexus_CountMatching(void* localPlayer, const NxItemCfg* cfg, void* refStack);
 // Remplit hashes[]/ptrs[] avec les composants presents sur l'entite. Renvoie le nombre.
 int   Nexus_ListComponents(void* actor, unsigned int* hashes, void** ptrs, int maxN);
