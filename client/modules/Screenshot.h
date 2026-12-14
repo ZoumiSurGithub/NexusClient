@@ -13,6 +13,10 @@ namespace Screenshot {
     // y est bloquee pour le jeu et GetAsyncKeyState peut ne pas la voir).
     void RequestCapture();
 
+    // Capture demandee par un module (capture a la mort...), meme si le module Capture est
+    // desactive. 'suffix' est ajoute au nom du fichier (ex. L"_mort_12_64_-30").
+    void RequestCaptureNamed(const wchar_t* suffix);
+
     // Enregistre une image (pixels BGRA ou RGBA selon dxgiFormat). Les pixels sont copies
     // immediatement ; l'encodage PNG se fait sur un thread dedie (ne bloque pas le rendu).
     void Save(unsigned width, unsigned height, uint32_t dxgiFormat, const void* pixels, unsigned rowPitch);

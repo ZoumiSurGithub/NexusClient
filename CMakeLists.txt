@@ -116,6 +116,7 @@ add_library(Nexus SHARED
     client/modules/Screenshot.cpp
     client/modules/Waypoints.cpp
     client/modules/Cooldowns.cpp
+    client/modules/Session.cpp
     client/ui/Hud.cpp
     client/ui/HudExtra.cpp
     client/ui/Menu.cpp
