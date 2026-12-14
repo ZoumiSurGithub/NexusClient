@@ -1,0 +1,386 @@
+// Modules HUD "vanilla" : coordonnees, touches, horloge, vitesse, point de repere et alerte
+// de durabilite. Tous n'affichent que des informations sur le joueur local (sa position, ses
+// touches, son equipement) : rien a travers les murs, rien sur les autres joueurs.
+#define IMGUI_DEFINE_MATH_OPERATORS
+#include "Ui.h"
+#include "HudKit.h"
+#include "core/Config.h"
+#include "game/Game.h"
+#include "modules/Stats.h"
+#include "modules/Waypoints.h"
+#include <windows.h>
+#include <imgui.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <iterator>
+
+namespace {
+    float Norm180(float a) { while (a > 180.f) a -= 360.f; while (a < -180.f) a += 360.f; return a; }
+
+    // Cap facon Minecraft : yaw 0 = Sud, 90 = Ouest, 180 = Nord, 270 = Est.
+    // Renvoie le cap boussole (0 = Nord, sens horaire) et le libelle 8 directions.
+    float Bearing(float yaw) { return std::fmod(std::fmod(yaw - 180.f, 360.f) + 360.f, 360.f); }
+    const char* DirName(float bearing) {
+        static const char* k[] = { "N", "NE", "E", "SE", "S", "SO", "O", "NO" };
+        return k[(int)std::floor((bearing + 22.5f) / 45.f) & 7];
+    }
+    // Axe regarde (comme l'ecran F3) : utile pour construire droit.
+    const char* AxisName(float bearing) {
+        static const char* k[] = { "-Z", "+X", "+Z", "-X" };
+        return k[(int)std::floor((bearing + 45.f) / 90.f) & 3];
+    }
+
+    ImVec4 Accent() { return Ui::AccentColor(); }
+
+    // Duree de la session en jeu : depuis l'apparition du joueur local.
+    unsigned long long g_sessionStart = 0;
+    void TrackSession() {
+        const bool in = Game::LocalPlayer() != nullptr;
+        if (in && !g_sessionStart) g_sessionStart = GetTickCount64();
+        if (!in) g_sessionStart = 0;
+    }
+}
+
+// =====================================================================================
+//  Coordonnees
+// =====================================================================================
+void Hud::RenderCoords(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!s.coordsEnabled) return;
+    float ex, ey, ez, pitch, yaw;
+    if (!HudKit::Camera(ex, ey, ez, pitch, yaw)) {
+        if (!edit) return;
+        ex = 128.4f; ey = 65.62f; ez = -342.7f; yaw = 200.f; pitch = 0.f;   // apercu
+    }
+    const float scale = s.coordsScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##coords", s.coordsAnchor, s.coordsMargin, s.coordsHotbarY,
+                               s.coordsX, s.coordsY, scale, true, edit, s.coordsBgAlpha)) { HudKit::End(); return; }
+    const int x = (int)std::floor(ex), y = (int)std::floor(ey - 1.62f + 1e-3f), z = (int)std::floor(ez);
+    const ImVec4 ac = Accent();
+    const ImVec4 dim(1.f, 1.f, 1.f, 0.6f);
+    auto axis = [&](const char* label, int v) {
+        ImGui::TextColored(ac, "%s", label); ImGui::SameLine(0.f, 4.f * scale); ImGui::Text("%d", v);
+    };
+    axis("X", x); ImGui::SameLine(0.f, 10.f * scale);
+    axis("Y", y); ImGui::SameLine(0.f, 10.f * scale);
+    axis("Z", z);
+    if (s.coordsShowDir) {
+        const float b = Bearing(yaw);
+        ImGui::TextColored(ac, "%s", DirName(b));
+        ImGui::SameLine(0.f, 6.f * scale);
+        ImGui::TextColored(dim, "%d\xC2\xB0  (%s)", (int)(b + 0.5f) % 360, AxisName(b));
+    }
+    if (s.coordsShowChunk) {
+        ImGui::TextColored(dim, "Chunk %d, %d   dans le chunk %d, %d", x >> 4, z >> 4, x & 15, z & 15);
+    }
+    if (s.coordsShowNether) {
+        // Equivalence Overworld <-> Nether (1 bloc du Nether = 8 blocs de l'Overworld).
+        ImGui::TextColored(dim, "Nether : %d, %d   Monde : %d, %d",
+                           (int)std::floor(ex / 8.f), (int)std::floor(ez / 8.f), x * 8, z * 8);
+    }
+    HudKit::End();
+}
+
+// =====================================================================================
+//  Touches (keystrokes)
+// =====================================================================================
+void Hud::RenderKeystrokes(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!s.keysEnabled) return;
+    if (!edit && !Game::LocalPlayer()) return;
+    const float scale = s.keysScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##keys", s.keysAnchor, s.keysMargin, s.keysHotbarY,
+                               s.keysX, s.keysY, scale, false, edit, s.keysBgAlpha)) { HudKit::End(); return; }
+
+    // Touches par POSITION physique (codes de balayage de W A S D) : sur un clavier AZERTY on
+    // affiche donc Z Q S D, comme les touches par defaut du jeu.
+    struct K { unsigned sc; int vk; char label[8]; };
+    K mv[4] = { { 0x11 }, { 0x1E }, { 0x1F }, { 0x20 } };
+    for (K& k : mv) {
+        k.vk = (int)MapVirtualKeyW(k.sc, MAPVK_VSC_TO_VK);
+        const UINT ch = MapVirtualKeyW((UINT)k.vk, MAPVK_VK_TO_CHAR) & 0x7FFF;
+        k.label[0] = (ch >= 'a' && ch <= 'z') ? char(ch - 32) : (ch > 32 && ch < 127 ? char(ch) : '?');
+        k.label[1] = 0;
+    }
+    auto down = [&](int vk) { return !edit && vk > 0 && (GetAsyncKeyState(vk) & 0x8000) != 0; };
+
+    const float u = 34.f * scale, gap = 3.f * scale, round = 5.f * scale;
+    const float w = u * 3 + gap * 2;
+    float h = u * 2 + gap;
+    if (s.keysShowMouse) h += gap + u;
+    if (s.keysShowSpace) h += gap + u * 0.55f;
+    ImGui::Dummy(ImVec2(w, h));
+    const ImVec2 p0 = ImGui::GetItemRectMin();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec4 ac = Accent();
+    const float bgA = 0.45f * s.keysBgAlpha;
+    auto box = [&](ImVec2 a, ImVec2 b, bool on, const char* top, const char* bottom) {
+        dl->AddRectFilled(a, b, on ? ImGui::ColorConvertFloat4ToU32(ImVec4(ac.x, ac.y, ac.z, 0.85f))
+                                   : IM_COL32(0, 0, 0, (int)(255 * bgA)), round);
+        const ImU32 tc = on ? IM_COL32(15, 12, 22, 255) : IM_COL32(255, 255, 255, 235);
+        ImFont* font = ImGui::GetFont();
+        const float fs = ImGui::GetFontSize();
+        const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+        if (bottom && bottom[0]) {
+            const ImVec2 t1 = font->CalcTextSizeA(fs, FLT_MAX, 0.f, top);
+            const float fs2 = fs * 0.7f;
+            const ImVec2 t2 = font->CalcTextSizeA(fs2, FLT_MAX, 0.f, bottom);
+            const float total = t1.y + t2.y;
+            dl->AddText(font, fs, ImVec2(c.x - t1.x * 0.5f, c.y - total * 0.5f), tc, top);
+            dl->AddText(font, fs2, ImVec2(c.x - t2.x * 0.5f, c.y - total * 0.5f + t1.y), tc, bottom);
+        } else {
+            const ImVec2 t = font->CalcTextSizeA(fs, FLT_MAX, 0.f, top);
+            dl->AddText(font, fs, ImVec2(c.x - t.x * 0.5f, c.y - t.y * 0.5f), tc, top);
+        }
+    };
+    auto cell = [&](int col, float y) { return ImVec2(p0.x + col * (u + gap), p0.y + y); };
+    // Ligne 1 : avant ; ligne 2 : gauche, arriere, droite.
+    box(cell(1, 0.f), cell(1, 0.f) + ImVec2(u, u), down(mv[0].vk), mv[0].label, nullptr);
+    box(cell(0, u + gap), cell(0, u + gap) + ImVec2(u, u), down(mv[1].vk), mv[1].label, nullptr);
+    box(cell(1, u + gap), cell(1, u + gap) + ImVec2(u, u), down(mv[2].vk), mv[2].label, nullptr);
+    box(cell(2, u + gap), cell(2, u + gap) + ImVec2(u, u), down(mv[3].vk), mv[3].label, nullptr);
+    float y = (u + gap) * 2;
+    if (s.keysShowMouse) {
+        const float mw = (w - gap) * 0.5f;
+        char l[16] = "", r[16] = "";
+        if (s.keysShowCps) { snprintf(l, sizeof(l), "%d CPS", Stats::LeftCps()); snprintf(r, sizeof(r), "%d CPS", Stats::RightCps()); }
+        // Boutons de souris : on lit l'etat logique (gere l'inversion gauche/droite de Windows).
+        const bool swap = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+        box(ImVec2(p0.x, p0.y + y), ImVec2(p0.x + mw, p0.y + y + u), down(swap ? VK_RBUTTON : VK_LBUTTON), "LMB", l);
+        box(ImVec2(p0.x + mw + gap, p0.y + y), ImVec2(p0.x + w, p0.y + y + u), down(swap ? VK_LBUTTON : VK_RBUTTON), "RMB", r);
+        y += u + gap;
+    }
+    if (s.keysShowSpace) {
+        const ImVec2 a(p0.x, p0.y + y), b(p0.x + w, p0.y + y + u * 0.55f);
+        dl->AddRectFilled(a, b, down(VK_SPACE) ? ImGui::ColorConvertFloat4ToU32(ImVec4(ac.x, ac.y, ac.z, 0.85f))
+                                               : IM_COL32(0, 0, 0, (int)(255 * bgA)), round);
+        const float bw = w * 0.35f, cy = (a.y + b.y) * 0.5f;
+        dl->AddLine(ImVec2(a.x + (w - bw) * 0.5f, cy), ImVec2(a.x + (w + bw) * 0.5f, cy),
+                    down(VK_SPACE) ? IM_COL32(15, 12, 22, 255) : IM_COL32(255, 255, 255, 220), 2.f * scale);
+    }
+    HudKit::End();
+}
+
+// =====================================================================================
+//  Horloge
+// =====================================================================================
+void Hud::RenderClock(bool edit) {
+    TrackSession();
+    Settings& s = Config::GetSettings();
+    if (!s.clockEnabled) return;
+    const float scale = s.clockScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##clock", s.clockAnchor, s.clockMargin, s.clockHotbarY,
+                               s.clockX, s.clockY, scale, true, edit, s.clockBgAlpha)) { HudKit::End(); return; }
+    SYSTEMTIME t; GetLocalTime(&t);
+    char buf[32];
+    if (s.clock24h) {
+        if (s.clockSeconds) snprintf(buf, sizeof(buf), "%02d:%02d:%02d", t.wHour, t.wMinute, t.wSecond);
+        else                snprintf(buf, sizeof(buf), "%02d:%02d", t.wHour, t.wMinute);
+    } else {
+        const int h12 = t.wHour % 12 == 0 ? 12 : t.wHour % 12;
+        const char* ap = t.wHour < 12 ? "AM" : "PM";
+        if (s.clockSeconds) snprintf(buf, sizeof(buf), "%d:%02d:%02d %s", h12, t.wMinute, t.wSecond, ap);
+        else                snprintf(buf, sizeof(buf), "%d:%02d %s", h12, t.wMinute, ap);
+    }
+    ImGui::TextColored(Accent(), "%s", buf);
+    if (s.clockSession) {
+        unsigned long long secs = g_sessionStart ? (GetTickCount64() - g_sessionStart) / 1000ULL : (edit ? 754ULL : 0ULL);
+        if (g_sessionStart || edit) {
+            ImGui::SameLine(0.f, 8.f * scale);
+            const unsigned h = (unsigned)(secs / 3600), m = (unsigned)(secs / 60 % 60), sec = (unsigned)(secs % 60);
+            if (h) ImGui::TextColored(ImVec4(1, 1, 1, 0.6f), "%uh%02u", h, m);
+            else   ImGui::TextColored(ImVec4(1, 1, 1, 0.6f), "%u:%02u", m, sec);
+        }
+    }
+    HudKit::End();
+}
+
+// =====================================================================================
+//  Vitesse (blocs/s), moyenne sur ~0,4 s pour lisser les ticks du jeu (20/s)
+// =====================================================================================
+void Hud::RenderSpeed(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!s.speedEnabled) return;
+    struct Sample { double t; float x, y, z; };
+    static Sample ring[64]; static int head = 0, count = 0;
+    static float shown = 0.f;
+    float ex, ey, ez, pitch, yaw;
+    const bool have = HudKit::Camera(ex, ey, ez, pitch, yaw);
+    const double now = ImGui::GetTime();
+    if (have) {
+        // Teleportation (ou changement de monde) : on repart de zero.
+        if (count) {
+            const Sample& last = ring[(head + 63) & 63];
+            const float dx = ex - last.x, dy = ey - last.y, dz = ez - last.z;
+            if (dx * dx + dy * dy + dz * dz > 100.f * 100.f) count = 0;
+        }
+        ring[head] = { now, ex, ey, ez }; head = (head + 1) & 63; if (count < 64) ++count;
+        // Echantillon le plus ancien de moins de 0,4 s.
+        int oldest = (head + 63) & 63;
+        for (int i = 1; i < count; ++i) {
+            const int idx = (head + 63 - i) & 63;
+            if (now - ring[idx].t > 0.4) break;
+            oldest = idx;
+        }
+        const Sample& o = ring[oldest];
+        const double dt = now - o.t;
+        if (dt > 0.05) {
+            const float dx = ex - o.x, dy = s.speedVertical ? ey - o.y : 0.f, dz = ez - o.z;
+            shown = (float)(std::sqrt(dx * dx + dy * dy + dz * dz) / dt);
+        }
+    } else {
+        count = 0; shown = 0.f;
+        if (!edit) return;
+    }
+    const float scale = s.speedScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##speed", s.speedAnchor, s.speedMargin, s.speedHotbarY,
+                               s.speedX, s.speedY, scale, true, edit, s.speedBgAlpha)) { HudKit::End(); return; }
+    const float v = (edit && !have) ? 5.61f : shown;
+    ImGui::TextColored(Accent(), "%.2f", v);
+    ImGui::SameLine(0.f, 4.f * scale);
+    ImGui::TextUnformatted("blocs/s");
+    HudKit::End();
+}
+
+// =====================================================================================
+//  Point de repere : distance + fleche vers le repere choisi (ou le plus proche)
+// =====================================================================================
+void Hud::RenderWaypoint(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!s.waypointsEnabled) return;
+    float ex, ey, ez, pitch, yaw;
+    const bool have = HudKit::Camera(ex, ey, ez, pitch, yaw);
+    const auto idx = Waypoints::CurrentIndices();
+    const auto& all = Waypoints::All();
+
+    const Waypoints::Point* target = nullptr;
+    if (have && !idx.empty()) {
+        const bool selValid = std::find(idx.begin(), idx.end(), s.waypointSelected) != idx.end();
+        if (selValid) target = &all[s.waypointSelected];
+        else {
+            float best = 1e30f;
+            for (int i : idx) {
+                const float dx = all[i].x + 0.5f - ex, dz = all[i].z + 0.5f - ez;
+                const float d = dx * dx + dz * dz;
+                if (d < best) { best = d; target = &all[i]; }
+            }
+        }
+    }
+    if (!target && !edit) return;
+
+    const float scale = s.waypointScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##waypoint", s.waypointAnchor, s.waypointMargin, s.waypointHotbarY,
+                               s.waypointX, s.waypointY, scale, true, edit, s.waypointBgAlpha)) { HudKit::End(); return; }
+    const char* name = target ? target->name.c_str() : "Rep\xC3\xA8re 1";
+    float dist = 42.f, rel = 30.f; int dy = 3;
+    if (target) {
+        const float dx = target->x + 0.5f - ex, dz = target->z + 0.5f - ez;
+        dist = std::sqrt(dx * dx + dz * dz);
+        // Direction vers la cible au format yaw Minecraft (0 = +Z, 90 = -X).
+        const float targetYaw = std::atan2(-dx, dz) * 57.29578f;
+        rel = Norm180(targetYaw - yaw);   // > 0 : a droite
+        dy = target->y - (int)std::floor(ey - 1.62f + 1e-3f);
+    }
+    // Fleche orientee (haut = devant soi).
+    const float sz = ImGui::GetFontSize() * 1.1f;
+    ImGui::Dummy(ImVec2(sz, sz));
+    const ImVec2 a = ImGui::GetItemRectMin();
+    const ImVec2 c(a.x + sz * 0.5f, a.y + sz * 0.5f);
+    const float r = rel / 57.29578f;
+    const ImVec2 f(std::sin(r), -std::cos(r)), p(-f.y, f.x);
+    const float L = sz * 0.48f, W = sz * 0.3f;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImU32 col = ImGui::ColorConvertFloat4ToU32(target && target->death ? ImVec4(0.94f, 0.33f, 0.31f, 1.f) : Accent());
+    dl->AddTriangleFilled(ImVec2(c.x + f.x * L, c.y + f.y * L),
+                          ImVec2(c.x - f.x * L * 0.6f + p.x * W, c.y - f.y * L * 0.6f + p.y * W),
+                          ImVec2(c.x - f.x * L * 0.6f - p.x * W, c.y - f.y * L * 0.6f - p.y * W), col);
+    ImGui::SameLine(0.f, 6.f * scale);
+    ImGui::TextUnformatted(name);
+    ImGui::SameLine(0.f, 8.f * scale);
+    ImGui::TextColored(Accent(), "%.0f", dist);
+    ImGui::SameLine(0.f, 3.f * scale);
+    ImGui::TextColored(ImVec4(1, 1, 1, 0.6f), dy == 0 ? "blocs" : (dy > 0 ? "blocs  \xE2\x86\x91%d" : "blocs  \xE2\x86\x93%d"), dy < 0 ? -dy : dy);
+    HudKit::End();
+}
+
+// =====================================================================================
+//  Notifications : point de repere enregistre + alerte de durabilite
+// =====================================================================================
+namespace {
+    struct Toast { unsigned long long tick = 0; char text[128] = ""; bool warn = false; };
+    Toast g_toast;
+
+    void PushToast(const char* text, bool warn) {
+        g_toast.tick = GetTickCount64();
+        g_toast.warn = warn;
+        snprintf(g_toast.text, sizeof(g_toast.text), "%s", text);
+    }
+
+    void DrawToast() {
+        if (!g_toast.tick) return;
+        const double age = (double)(GetTickCount64() - g_toast.tick) / 1000.0;
+        const double dur = 3.0;
+        if (age > dur) return;
+        float alpha = age < 0.15 ? (float)(age / 0.15) : (age > dur - 0.5 ? (float)((dur - age) / 0.5) : 1.f);
+        alpha = std::clamp(alpha, 0.f, 1.f);
+        ImDrawList* dl = ImGui::GetForegroundDrawList();
+        const ImVec2 disp = ImGui::GetIO().DisplaySize;
+        const ImVec2 ts = ImGui::CalcTextSize(g_toast.text);
+        const float pad = 14.f;
+        const float boxW = ts.x + pad * 2.f, boxH = ts.y + pad * 1.4f;
+        const float cx = disp.x * 0.5f, by = disp.y * 0.22f;
+        const ImVec2 bmin(cx - boxW * 0.5f, by), bmax(cx + boxW * 0.5f, by + boxH);
+        const ImU32 border = g_toast.warn ? IM_COL32(255, 170, 40, (int)(255 * alpha))
+                                          : ImGui::ColorConvertFloat4ToU32(Ui::AccentColor(alpha));
+        dl->AddRectFilled(bmin, bmax, IM_COL32(14, 12, 22, (int)(230 * alpha)), 10.f);
+        dl->AddRect(bmin, bmax, border, 10.f, 0, 2.f);
+        dl->AddText(ImVec2(bmin.x + pad, by + (boxH - ts.y) * 0.5f), IM_COL32(255, 255, 255, (int)(255 * alpha)), g_toast.text);
+    }
+
+    void CheckDurability() {
+        static bool alerted[Game::SlotCount] = {};
+        static char lastName[Game::SlotCount][48] = {};
+        const Settings& s = Config::GetSettings();
+        if (!s.duraAlertEnabled) { std::fill(std::begin(alerted), std::end(alerted), false); return; }
+        if (!Game::LocalPlayer()) return;
+        const Game::Snapshot snap = Game::Read();
+        if (!snap.inGame || snap.demo) return;
+        static const char* kSlot[] = { "Ton casque", "Ton plastron", "Tes jambi\xC3\xA8res", "Tes bottes", "L'objet en main" };
+        for (int i = 0; i < Game::SlotCount; ++i) {
+            if (i == Game::Held && !s.duraAlertHeld) { alerted[i] = false; continue; }
+            const Game::ItemInfo& it = snap.items[i];
+            // Changement d'objet : on oublie l'alerte precedente.
+            if (std::strncmp(lastName[i], it.name, sizeof(lastName[i])) != 0) {
+                alerted[i] = false;
+                snprintf(lastName[i], sizeof(lastName[i]), "%s", it.name);
+            }
+            if (!it.present || it.maxDamage <= 0) { alerted[i] = false; continue; }
+            const int pct = (int)(it.Ratio() * 100.f + 0.5f);
+            if (pct <= s.duraAlertPct && !alerted[i]) {
+                alerted[i] = true;
+                char buf[128];
+                snprintf(buf, sizeof(buf), "%s %s presque cass\xC3\xA9%s : %d %% (%d restants)",
+                         kSlot[i], i == Game::Leggings || i == Game::Boots ? "sont" : "est",
+                         i == Game::Leggings || i == Game::Boots ? "es" : "", pct, it.Durability());
+                PushToast(buf, true);
+            } else if (pct > s.duraAlertPct + 5) {
+                alerted[i] = false;   // reparee : l'alerte pourra se redeclencher
+            }
+        }
+    }
+}
+
+void Hud::RenderNotifications() {
+    static unsigned long long seenWaypoint = 0;
+    const unsigned long long wp = Waypoints::LastAddedTick();
+    if (wp && wp != seenWaypoint) {
+        seenWaypoint = wp;
+        char buf[128];
+        snprintf(buf, sizeof(buf), "Point de rep\xC3\xA8re enregistr\xC3\xA9 : %s", Waypoints::LastAddedName().c_str());
+        PushToast(buf, false);
+    }
+    CheckDurability();
+    DrawToast();
+}

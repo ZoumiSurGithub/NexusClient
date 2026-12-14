@@ -2,6 +2,7 @@
 // avec interrupteurs animes. Couleur d'accent personnalisable (Parametres).
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "Ui.h"
+#include "modules/Waypoints.h"
 #include "Client.h"
 #include "Credits.h"
 #include "core/Config.h"
@@ -602,6 +603,108 @@ namespace {
         ImGui::ColorEdit3("##custom", accent, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
     }
 
+
+    // ---- Modules vanilla : reglages (corps des cartes) ------------------------------
+    // Chaque Body* ne dessine que les reglages ; la carte (titre, interrupteur) est autour.
+    void BodyCoords(Settings& s) {
+        PosControls("coords", s.coordsAnchor, s.coordsMargin, s.coordsHotbarY, &s.coordsScale, 0.6f, 3.0f, &s.coordsBgAlpha);
+        RowToggle("Direction et cap", &s.coordsShowDir);
+        RowToggle("Chunk", &s.coordsShowChunk);
+        RowToggle("Équivalent Nether / Monde (portails)", &s.coordsShowNether);
+    }
+
+    void BodyKeystrokes(Settings& s) {
+        PosControls("keys", s.keysAnchor, s.keysMargin, s.keysHotbarY, &s.keysScale, 0.5f, 2.5f, &s.keysBgAlpha);
+        RowToggle("Clics souris", &s.keysShowMouse);
+        if (s.keysShowMouse) RowToggle("CPS sur les clics", &s.keysShowCps);
+        RowToggle("Barre d'espace", &s.keysShowSpace);
+        ImGui::TextDisabled("Les lettres suivent ton clavier (ZQSD en AZERTY).");
+    }
+
+    void BodyClock(Settings& s) {
+        PosControls("clock", s.clockAnchor, s.clockMargin, s.clockHotbarY, &s.clockScale, 0.6f, 3.0f, &s.clockBgAlpha);
+        static const char* fmts[] = { "24 h", "12 h" };
+        int f = s.clock24h ? 0 : 1;
+        RowLabel("Format");
+        if (Segmented("clockfmt", &f, fmts, 2)) s.clock24h = (f == 0);
+        RowToggle("Secondes", &s.clockSeconds);
+        RowToggle("Durée de la session", &s.clockSession);
+    }
+
+    void BodySpeed(Settings& s) {
+        PosControls("speed", s.speedAnchor, s.speedMargin, s.speedHotbarY, &s.speedScale, 0.6f, 3.0f, &s.speedBgAlpha);
+        RowToggle("Compter la vitesse verticale", &s.speedVertical);
+    }
+
+    void BodyWaypoints(Settings& s) {
+        PosControls("waypoint", s.waypointAnchor, s.waypointMargin, s.waypointHotbarY, &s.waypointScale, 0.6f, 3.0f, &s.waypointBgAlpha);
+        RowLabel("Touche « enregistrer »");  KeyBindButton("wpkey", &s.waypointKey);
+        RowToggle("Enregistrer le point de mort", &s.waypointDeath);
+        ImGui::Dummy({ 0.f, 2.f });
+        ImGui::Separator();
+        ImGui::Dummy({ 0.f, 2.f });
+
+        const std::string world = Waypoints::CurrentWorld();
+        ImGui::TextDisabled("Monde : %s", world == "solo" ? "solo" : world.c_str());
+        auto& all = Waypoints::All();
+        const auto idx = Waypoints::CurrentIndices();
+        const bool inGame = Game::LocalPlayer() != nullptr;
+        ImGui::BeginDisabled(!inGame);
+        if (ImGui::Button("+ Enregistrer ma position", { -FLT_MIN, 0.f })) Waypoints::AddCurrent(nullptr, false);
+        ImGui::EndDisabled();
+        if (idx.empty()) { ImGui::TextDisabled("Aucun repère dans ce monde."); return; }
+
+        // Cible du HUD : le plus proche, ou un repere choisi (bouton rond).
+        if (ImGui::RadioButton("Le plus proche##wpnear", s.waypointSelected < 0 ||
+                               std::find(idx.begin(), idx.end(), s.waypointSelected) == idx.end()))
+            s.waypointSelected = -1;
+        int toDelete = -1;
+        const float avail = ImGui::GetContentRegionAvail().x;
+        for (int i : idx) {
+            ImGui::PushID(i);
+            if (ImGui::RadioButton("##sel", s.waypointSelected == i)) s.waypointSelected = i;
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(avail * 0.42f);
+            ImGui::InputTextWithHint("##name", "Nom", &all[i].name);
+            if (ImGui::IsItemDeactivatedAfterEdit()) Waypoints::Save();
+            ImGui::SameLine();
+            ImGui::TextDisabled("%d %d %d", all[i].x, all[i].y, all[i].z);
+            ImGui::SameLine(avail - 36.f);
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.14f, 0.22f, 1.f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.18f, 0.28f, 1.f));
+            if (ImGui::Button("X", { 36.f, 0.f })) toDelete = i;
+            ImGui::PopStyleColor(2);
+            ImGui::PopID();
+        }
+        if (toDelete >= 0) Waypoints::Remove(toDelete);
+    }
+
+    void BodyDurabilityAlert(Settings& s) {
+        RowLabel("Alerte sous");  ImGui::SliderInt("##duraalert", &s.duraAlertPct, 1, 50, "%d %%");
+        RowToggle("Surveiller l'objet en main", &s.duraAlertHeld);
+        ImGui::TextDisabled("Une notification apparaît une fois par objet, jusqu'à sa réparation.");
+    }
+
+    // Cartes des modules vanilla, appelees depuis les pages existantes.
+    void CardsVanillaHud(Settings& s) {
+        if (BeginCard("##coords", "Coordonnées", "Ta position X Y Z et la direction regardée, comme l'option du jeu.", &s.coordsEnabled)) BodyCoords(s);
+        EndCard();
+        if (BeginCard("##keys", "Touches", "Affiche les touches de déplacement, le saut et les clics enfoncés.", &s.keysEnabled)) BodyKeystrokes(s);
+        EndCard();
+        if (BeginCard("##clock", "Horloge", "Heure réelle et durée de ta session en jeu.", &s.clockEnabled)) BodyClock(s);
+        EndCard();
+        if (BeginCard("##speed", "Vitesse", "Ta vitesse de déplacement en blocs par seconde.", &s.speedEnabled)) BodySpeed(s);
+        EndCard();
+    }
+    void CardWaypoints(Settings& s) {
+        if (BeginCard("##waypoints", "Points de repère", "Enregistre des positions avec une touche et suis la flèche pour y revenir.", &s.waypointsEnabled)) BodyWaypoints(s);
+        EndCard();
+    }
+    void CardDurabilityAlert(Settings& s) {
+        if (BeginCard("##duraalert", "Alerte de durabilité", "Notification quand ton armure ou ton outil est presque cassé.", &s.duraAlertEnabled)) BodyDurabilityAlert(s);
+        EndCard();
+    }
+
     // ---- Pages ------------------------------------------------------------------
     void PageVisual(Settings& s) {
         ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
@@ -778,6 +881,9 @@ namespace {
         }
         EndCard();
 
+        CardsVanillaHud(s);
+        CardDurabilityAlert(s);
+
         ImGui::TextDisabled("Astuce : menu ouvert, fais glisser les éléments du HUD pour les déplacer.");
     }
 
@@ -788,6 +894,7 @@ namespace {
                      : "Indisponible.",
                   &s.autoSprint, ok, false);
         EndCard();
+        CardWaypoints(s);
     }
 
     bool AccentButton(const char* label, const ImVec2& size) {
@@ -1489,6 +1596,13 @@ void Ui::Render() {
     Hud::RenderZoom(open);
     Hud::RenderCompass(open);      // bande boussole (N/E/S/O)
     Hud::RenderMinimap(open);      // mini-map (terrain + chunks + entites)
+    Waypoints::Update(open);       // touche "enregistrer" + point de mort
+    Hud::RenderCoords(open);
+    Hud::RenderKeystrokes(open);
+    Hud::RenderClock(open);
+    Hud::RenderSpeed(open);
+    Hud::RenderWaypoint(open);
+    Hud::RenderNotifications();    // repere enregistre, alerte de durabilite
     Hud::RenderWelcome();          // message d'accueil a l'arrivee dans un monde/serveur
     Hud::RenderScreenshotToast();  // confirmation (flash + toast) apres une capture d'ecran
     if (open) Menu::Render();    // s'efface si on deplace un element du HUD (voir Menu::Render)
