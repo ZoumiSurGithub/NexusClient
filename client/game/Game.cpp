@@ -1242,13 +1242,16 @@ static int CeilingKind(int x, int py, int z) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 
     int solid = 0, foliage = 0;                            // classifie hors SEH (BlockNameOf a sa propre garde)
+    bool centerSolid = false;                              // colonne du joueur (index 4 du 3x3)
     for (int i = 0; i < nc; ++i) {
         if (!ceils[i]) continue;                           // ciel
         char nm[80];
         if (!BlockNameOf(ceils[i], nm, sizeof(nm))) continue;
-        if (IsFoliageName(nm)) ++foliage; else ++solid;
+        if (IsFoliageName(nm)) ++foliage; else { ++solid; if (i == 4) centerSolid = true; }
     }
-    if (solid >= 6) return 2;                              // majorite rocheuse au-dessus -> grotte
+    // Grotte seulement si le joueur lui-meme a de la roche au-dessus : colle a une falaise ou
+    // sous un surplomb, les colonnes voisines voient la montagne alors qu'on est dehors.
+    if (centerSolid && solid >= 6) return 2;               // majorite rocheuse au-dessus -> grotte
     if (foliage >= 3) return 1;                            // surtout du feuillage -> arbre (surface)
     return 0;                                              // ciel / peu couvert -> surface
 }
