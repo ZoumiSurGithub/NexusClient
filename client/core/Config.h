@@ -62,7 +62,7 @@ struct Offsets {
     std::string baseActorCtxSig;                  // -> BaseActorRenderContext::ctor
     ptrdiff_t uictxCinst       = 0x8;             // MinecraftUIRenderContext -> ClientInstance* (apres vtable)
     ptrdiff_t uictxScreenCtx   = 0x10;            // MinecraftUIRenderContext -> ScreenContext*
-    ptrdiff_t ciMinecraftGame  = 0x1C8;           // ClientInstance -> MinecraftGame*
+    ptrdiff_t ciMinecraftGame  = 0x1D0;           // ClientInstance -> MinecraftGame*
     ptrdiff_t barcItemRenderer = 0x58;            // BaseActorRenderContext -> ItemRenderer*
     ptrdiff_t ciGuiData        = 0x668;           // ClientInstance -> GuiData*
     ptrdiff_t gdGuiScale       = 0x5C;            // GuiData.guiScale (ex: 3.0)
@@ -118,7 +118,7 @@ struct Offsets {
     int vtIsMob     = 94;                         // creature=1
     int vtIsMonster = 222;                        // monstre hostile=1
     // Matrice vue-projection du jeu (projection exacte, stable) :
-    ptrdiff_t mcGameRenderer      = 0x1628;       // MinecraftGame -> GameRenderer*
+    ptrdiff_t mcGameRenderer      = 0x1680;       // MinecraftGame -> GameRenderer*
     ptrdiff_t grViewMatrix        = 0x3C0;        // GameRenderer.lastViewMatrix (glm::mat4)
     ptrdiff_t grProjMatrix        = 0x440;        // GameRenderer.lastProjectionMatrix (glm::mat4)
 
