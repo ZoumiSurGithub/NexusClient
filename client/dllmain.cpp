@@ -79,11 +79,19 @@ namespace {
         static ULONGLONG lastLog = 0; static unsigned n = 0;
         const ULONGLONG now = GetTickCount64();
         ++n;
+        void* const excAddr = ep->ExceptionRecord->ExceptionAddress;
+        // Premiere occurrence d'une adresse : toujours journalisee. Sinon une exception
+        // interceptee qui se repete a chaque image (ex. lecture d'offset perime) masquait
+        // le vrai plantage survenu dans la meme fenetre de 50 ms.
+        static void* seen[64] = {}; static unsigned seenCount = 0;
+        bool firstTime = true;
+        for (unsigned i = 0; i < seenCount && i < 64; ++i) if (seen[i] == excAddr) { firstTime = false; break; }
+        if (firstTime && seenCount < 64) seen[seenCount++] = excAddr;
         // Seuls ces codes terminent brutalement le processus (les violations d'acces 0xC0000005
         // sont le plus souvent interceptees par un __try et ne sont donc pas "fatales").
         const bool fatal = (code == 0xC0000374u /*tas*/ || code == 0xC0000409u /*pile/GS*/ ||
                             code == 0xC000001Du /*instr. illegale*/ || code == 0xC0000096u /*instr. privilegiee*/);
-        if (!fatal && now - lastLog < 50) return EXCEPTION_CONTINUE_SEARCH;   // throttle le bruit non fatal
+        if (!fatal && !firstTime && now - lastLog < 50) return EXCEPTION_CONTINUE_SEARCH;   // throttle le bruit non fatal
         lastLog = now;
         void* addr = ep->ExceptionRecord->ExceptionAddress;
         HMODULE mod = nullptr; char name[MAX_PATH] = "?"; uintptr_t base = 0;

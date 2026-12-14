@@ -266,10 +266,36 @@ namespace {
         __try { kind = reinterpret_cast<Fn>((*reinterpret_cast<void***>(reading))[3])(reading); return true; }
         __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     }
-    bool SafeCall(void* fn, void* self, void* a, uint64_t& ret) {
+    bool SafeCall(void* fn, void* self, void* a, void* b, uint64_t& ret) {
         using Fn = uint64_t(__fastcall*)(void*, void*, void*, void*);
-        __try { ret = reinterpret_cast<Fn>(fn)(self, a, nullptr, nullptr); return true; }
+        __try { ret = reinterpret_cast<Fn>(fn)(self, a, b, nullptr); return true; }
         __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    }
+
+    // Zone de test des methodes de lecture. On appelle des methodes dont on ne connait pas
+    // la signature : beaucoup sont de la forme (uint32_t count, T* tableau). Avant, le 1er
+    // argument etait un tampon sur la pile (count = adresse tronquee, enorme) et le 2e nullptr :
+    // GameInputRedist 4.x valide ses arguments et termine le processus par __fastfail
+    // (0xC0000409, FAST_FAIL_INVALID_ARG), ce qu'aucun __try ne peut intercepter -> crash
+    // a l'entree dans un monde. Ici le tampon est place a une adresse dont les 32 bits bas
+    // sont nuls : lu comme un compteur il vaut 0, et le tableau pointe vers de la memoire
+    // valide. Lu comme un pointeur (GetMouseState), c'est un vrai tampon de 64 Ko.
+    constexpr size_t kProbeSize = 0x10000;
+    uint8_t* g_probe = nullptr;
+    bool g_probeTried = false;
+    uint8_t* ProbeArena() {
+        if (g_probeTried) return g_probe;
+        g_probeTried = true;
+        for (uintptr_t k = 0x100; k < 0x7F00 && !g_probe; ++k) {
+            void* want = reinterpret_cast<void*>(k << 32);
+            g_probe = static_cast<uint8_t*>(VirtualAlloc(want, kProbeSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+            if (g_probe && (reinterpret_cast<uintptr_t>(g_probe) & 0xFFFFFFFFu) != 0) {
+                VirtualFree(g_probe, 0, MEM_RELEASE);
+                g_probe = nullptr;
+            }
+        }
+        if (!g_probe) LOG_WARN("GameInput : zone de test introuvable, detection GetMouseState desactivee");
+        return g_probe;
     }
     void SafeRelease(void* obj) {
         using Fn = ULONG(__fastcall*)(void*);
@@ -292,6 +318,11 @@ namespace {
         MODULEINFO mi{};
         if (!create || !GetModuleInformation(GetCurrentProcess(), mod, &mi, sizeof(mi))) return;
 
+        uint8_t* const arena = ProbeArena();
+        if (!arena) return;
+        uint8_t* const buf = arena;                       // 32 bits bas nuls (compteur = 0)
+        uint8_t* const buf2 = arena + kProbeSize / 2;     // 2e argument, toujours valide
+
         void* gi = nullptr;
         if (!SafeCreate(create, &gi)) return;
 
@@ -300,10 +331,9 @@ namespace {
         if (SafeGetCurrentReading(gi, &reading) && SafeGetKind(reading, kind) && (kind & kGameInputKindMouse)) {
             void** vt = *reinterpret_cast<void***>(reading);
             for (int idx = 4; idx < 48 && InModule(vt[idx], mi); ++idx) {
-                alignas(16) uint8_t buf[128];
-                memset(buf, 0xCC, sizeof(buf));
+                memset(arena, 0xCC, kProbeSize);
                 uint64_t ret = 0;
-                if (!SafeCall(vt[idx], reading, buf, ret) || (ret & 0xFF) != 1) continue;
+                if (!SafeCall(vt[idx], reading, buf, buf2, ret) || (ret & 0xFF) != 1) continue;
 
                 bool wrotePositions = false;
                 for (int i = 8; i < 24; ++i) if (buf[i] != 0xCC) wrotePositions = true;

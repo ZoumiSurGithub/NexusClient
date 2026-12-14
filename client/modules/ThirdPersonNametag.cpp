@@ -16,8 +16,11 @@ namespace {
     void*    g_addr = nullptr;
     uint8_t  g_orig[kPatchSize] = {};
     bool     g_patched = false;
+    bool     g_disabled = false;           // vue illisible : on ne patche plus rien
     using PerspFn = int (__fastcall*)(void*);
     PerspFn  g_getPersp = nullptr;
+    int      g_perspFaults = 0;            // plantages consecutifs de getPerspective
+    constexpr int kMaxPerspFaults = 3;     // au-dela : signature/offset faux, on abandonne
 
     void WriteBytes(void* addr, const void* src, size_t n) {
         DWORD prot = 0;
@@ -34,15 +37,28 @@ namespace {
         g_patched = on;
     }
     // Perspective : 0 = 1ere personne, 1/2 = 3e personne, -1 = inconnu.
-    int ReadPerspective() {
-        if (!g_getPersp) return -1;
+    // Renvoie -2 si l'appel a plante (pointeur Options ou signature faux pour cette version).
+    int ReadPerspectiveRaw() {
         void* ci = ItemRender::ClientInstance();
         if (!ci) return -1;
         __try {
             void* opts = *reinterpret_cast<void**>(reinterpret_cast<char*>(ci) + Config::GetOffsets().optionsOffset);
             if (!opts) return -1;
             return g_getPersp(opts);
-        } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+        } __except (EXCEPTION_EXECUTE_HANDLER) { return -2; }
+    }
+    int ReadPerspective() {
+        if (!g_getPersp) return -1;
+        const int p = ReadPerspectiveRaw();
+        if (p != -2) { g_perspFaults = 0; return p; }
+        // Chaque plantage, meme intercepte, est un appel dans du code du jeu avec un mauvais
+        // pointeur : on ne le repete pas a chaque image (risque de corrompre l'etat du jeu).
+        if (++g_perspFaults >= kMaxPerspFaults) {
+            g_getPersp = nullptr;
+            g_disabled = true;
+            LOG_WARN("Nametag 3e personne : getPerspective plante (offsets non a jour ?), module desactive");
+        }
+        return -1;
     }
 }
 
@@ -60,9 +76,10 @@ bool ThirdPersonNametag::Init() {
 
 void ThirdPersonNametag::Update() {
     if (!g_addr) return;
-    if (!Config::GetSettings().thirdPersonNametag) { SetPatched(false); return; }
+    if (g_disabled || !Config::GetSettings().thirdPersonNametag) { SetPatched(false); return; }
     const int persp = ReadPerspective();
-    // Patch seulement en 3e personne (persp >= 1). Repli : patch si vue illisible.
+    if (g_disabled) { SetPatched(false); return; }
+    // Patch seulement en 3e personne (persp >= 1). Repli : patch si getPerspective n'a pas de signature.
     SetPatched(g_getPersp ? (persp >= 1) : true);
 }
 
