@@ -8,6 +8,8 @@
 #include "game/Game.h"
 #include "modules/Stats.h"
 #include "modules/Waypoints.h"
+#include "modules/Cooldowns.h"
+#include "modules/Network.h"
 #include <windows.h>
 #include <imgui.h>
 #include <algorithm>
@@ -33,6 +35,17 @@ namespace {
     }
 
     ImVec4 Accent() { return Ui::AccentColor(); }
+
+    // Lecture de l'equipement, une seule fois par image (partagee par les modules ci-dessous).
+    const Game::Snapshot& FrameSnapshot() {
+        static Game::Snapshot snap;
+        static int frame = -1;
+        if (ImGui::GetFrameCount() != frame) {
+            frame = ImGui::GetFrameCount();
+            snap = Game::LocalPlayer() ? Game::Read() : Game::Snapshot{};
+        }
+        return snap;
+    }
 
     // Duree de la session en jeu : depuis l'apparition du joueur local.
     unsigned long long g_sessionStart = 0;
@@ -344,8 +357,7 @@ namespace {
         static char lastName[Game::SlotCount][48] = {};
         const Settings& s = Config::GetSettings();
         if (!s.duraAlertEnabled) { std::fill(std::begin(alerted), std::end(alerted), false); return; }
-        if (!Game::LocalPlayer()) return;
-        const Game::Snapshot snap = Game::Read();
+        const Game::Snapshot& snap = FrameSnapshot();
         if (!snap.inGame || snap.demo) return;
         static const char* kSlot[] = { "Ton casque", "Ton plastron", "Tes jambi\xC3\xA8res", "Tes bottes", "L'objet en main" };
         for (int i = 0; i < Game::SlotCount; ++i) {
@@ -383,4 +395,105 @@ void Hud::RenderNotifications() {
     }
     CheckDurability();
     DrawToast();
+}
+
+// =====================================================================================
+//  Temps de recharge des objets
+// =====================================================================================
+void Hud::RenderCooldowns(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!s.cooldownEnabled) { Cooldowns::Reset(); return; }
+    const Game::Snapshot& snap = FrameSnapshot();
+    const Game::ItemInfo& held = snap.items[Game::Held];
+    if (snap.inGame && !snap.demo) Cooldowns::Update(held.name, held.present, held.count, edit);
+    else Cooldowns::Reset();
+
+    Cooldowns::Active list[8];
+    int n = Cooldowns::List(list, 8);
+    // « Pret » pour l'objet en main reconnu, s'il n'est pas deja en recharge.
+    const char* heldName = Cooldowns::HeldName();
+    bool heldListed = false;
+    for (int i = 0; i < n; ++i) if (heldName && list[i].name == heldName) heldListed = true;
+    const bool showReady = s.cooldownReady && heldName && !heldListed;
+    if (edit && n == 0 && !showReady) {   // apercu pour placer le HUD
+        list[0] = { "Perle de l'Ender", 0.6f, 1.f, 12 };
+        n = 1;
+    }
+    if (n == 0 && !showReady) return;
+
+    const float scale = s.cooldownScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##cooldowns", s.cooldownAnchor, s.cooldownMargin, s.cooldownHotbarY,
+                               s.cooldownX, s.cooldownY, scale, true, edit, s.cooldownBgAlpha)) { HudKit::End(); return; }
+    const ImVec4 ac = Accent();
+    const ImVec4 dim(1.f, 1.f, 1.f, 0.6f);
+    for (int i = 0; i < n; ++i) {
+        const Cooldowns::Active& a = list[i];
+        ImGui::TextUnformatted(a.name);
+        if (s.cooldownCount && a.count >= 0) { ImGui::SameLine(0.f, 4.f * scale); ImGui::TextColored(dim, "x%d", a.count); }
+        ImGui::SameLine(0.f, 8.f * scale);
+        ImGui::TextColored(ac, "%.1f s", a.remaining);
+        if (s.cooldownBar) {
+            const float w = (std::max)(ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x - ImGui::GetStyle().WindowPadding.x, 90.f * scale);
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            const float h = 3.f * scale;
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float f = a.total > 0.f ? std::clamp(a.remaining / a.total, 0.f, 1.f) : 0.f;
+            dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), IM_COL32(255, 255, 255, 40), h);
+            dl->AddRectFilled(p, ImVec2(p.x + w * f, p.y + h), ImGui::ColorConvertFloat4ToU32(ac), h);
+            ImGui::Dummy(ImVec2(w, h + 2.f * scale));
+        }
+    }
+    if (showReady) {
+        ImGui::TextUnformatted(heldName);
+        const int c = Cooldowns::HeldCount();
+        if (s.cooldownCount && c >= 0) { ImGui::SameLine(0.f, 4.f * scale); ImGui::TextColored(dim, "x%d", c); }
+        ImGui::SameLine(0.f, 8.f * scale);
+        ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.40f, 1.f), "Pr\xC3\xAAt");
+    }
+    HudKit::End();
+}
+
+// =====================================================================================
+//  Infos serveur : adresse, ping, joueurs connectes
+// =====================================================================================
+void Hud::RenderServerInfo(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!s.serverInfoEnabled) return;
+    Network::ServerInfo srv = Network::GetServer();
+    if (!srv.active) {
+        if (!edit) return;
+        srv.host = "play.exemple.net"; srv.pingMs = 42; srv.online = 120; srv.maxPlayers = 500;
+    }
+    if (!s.serverInfoAddress && !s.serverInfoPing && !s.serverInfoPlayers) return;
+    const float scale = s.serverInfoScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##serverinfo", s.serverInfoAnchor, s.serverInfoMargin, s.serverInfoHotbarY,
+                               s.serverInfoX, s.serverInfoY, scale, true, edit, s.serverInfoBgAlpha)) { HudKit::End(); return; }
+    const ImVec4 dim(1.f, 1.f, 1.f, 0.6f);
+    bool first = true;
+    auto sep = [&]() { if (!first) ImGui::SameLine(0.f, 10.f * scale); first = false; };
+    if (s.serverInfoAddress) {
+        sep();
+        ImGui::TextUnformatted(srv.host.empty() ? srv.ip.c_str() : srv.host.c_str());
+    }
+    if (s.serverInfoPing) {
+        sep();
+        if (srv.pingMs >= 0) {
+            const ImVec4 col = srv.pingMs < 80 ? ImVec4(0.35f, 0.90f, 0.40f, 1.f)
+                             : srv.pingMs < 150 ? ImVec4(1.f, 0.70f, 0.15f, 1.f)
+                             : ImVec4(0.95f, 0.30f, 0.30f, 1.f);
+            ImGui::TextColored(col, "%d", srv.pingMs);
+            ImGui::SameLine(0.f, 3.f * scale);
+            ImGui::TextColored(dim, "ms");
+        } else {
+            ImGui::TextColored(dim, "-- ms");
+        }
+    }
+    if (s.serverInfoPlayers && srv.online >= 0) {
+        sep();
+        ImGui::TextColored(Accent(), "%d", srv.online);
+        ImGui::SameLine(0.f, 3.f * scale);
+        if (srv.maxPlayers > 0) ImGui::TextColored(dim, "/ %d joueurs", srv.maxPlayers);
+        else                    ImGui::TextColored(dim, "joueurs");
+    }
+    HudKit::End();
 }

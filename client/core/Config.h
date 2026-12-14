@@ -363,6 +363,30 @@ struct Settings {
     float waypointScale = 1.f;
     float waypointBgAlpha = 1.0f;
 
+    // Temps de recharge des objets (perle, charge de vent, corne, chorus, lances...)
+    bool  cooldownEnabled = false;
+    float cooldownX = 10.f, cooldownY = 300.f;
+    int   cooldownAnchor = 8;        // 8 = a droite de la hotbar
+    float cooldownMargin = 8.f;
+    float cooldownHotbarY = 10.f;
+    float cooldownScale = 1.f;
+    float cooldownBgAlpha = 1.0f;
+    bool  cooldownBar = true;        // barre de progression
+    bool  cooldownCount = true;      // nombre restant dans l'inventaire (perles...)
+    bool  cooldownReady = false;     // afficher « Pret » quand l'objet en main est disponible
+
+    // Infos serveur (adresse, ping, joueurs connectes)
+    bool  serverInfoEnabled = false;
+    float serverInfoX = 10.f, serverInfoY = 100.f;
+    int   serverInfoAnchor = 1;
+    float serverInfoMargin = 0.f;
+    float serverInfoHotbarY = 80.f;
+    float serverInfoScale = 1.f;
+    float serverInfoBgAlpha = 1.0f;
+    bool  serverInfoAddress = true;
+    bool  serverInfoPing = true;
+    bool  serverInfoPlayers = true;
+
     // Alerte de durabilite : notification quand une piece passe sous le seuil
     bool  duraAlertEnabled = false;
     int   duraAlertPct = 10;         // %

@@ -465,6 +465,28 @@ void Config::LoadSettings() {
     s.duraAlertEnabled = ReadInt(f_, L"durability_alert", L"enabled", s.duraAlertEnabled) != 0;
     s.duraAlertPct = static_cast<int>(ReadInt(f_, L"durability_alert", L"percent", s.duraAlertPct));
     s.duraAlertHeld = ReadInt(f_, L"durability_alert", L"held", s.duraAlertHeld) != 0;
+    s.cooldownEnabled = ReadInt(f_, L"cooldown", L"enabled", s.cooldownEnabled) != 0;
+    s.cooldownX = ReadFloat(f_, L"cooldown", L"x", s.cooldownX);
+    s.cooldownY = ReadFloat(f_, L"cooldown", L"y", s.cooldownY);
+    s.cooldownAnchor = static_cast<int>(ReadInt(f_, L"cooldown", L"anchor", s.cooldownAnchor));
+    s.cooldownMargin = ReadFloat(f_, L"cooldown", L"margin", s.cooldownMargin);
+    s.cooldownHotbarY = ReadFloat(f_, L"cooldown", L"hotbar_y", s.cooldownHotbarY);
+    s.cooldownScale = ReadFloat(f_, L"cooldown", L"scale", s.cooldownScale);
+    s.cooldownBgAlpha = ReadFloat(f_, L"cooldown", L"bg_transparency", s.cooldownBgAlpha);
+    s.cooldownBar = ReadInt(f_, L"cooldown", L"bar", s.cooldownBar) != 0;
+    s.cooldownCount = ReadInt(f_, L"cooldown", L"count", s.cooldownCount) != 0;
+    s.cooldownReady = ReadInt(f_, L"cooldown", L"ready", s.cooldownReady) != 0;
+    s.serverInfoEnabled = ReadInt(f_, L"server_info", L"enabled", s.serverInfoEnabled) != 0;
+    s.serverInfoX = ReadFloat(f_, L"server_info", L"x", s.serverInfoX);
+    s.serverInfoY = ReadFloat(f_, L"server_info", L"y", s.serverInfoY);
+    s.serverInfoAnchor = static_cast<int>(ReadInt(f_, L"server_info", L"anchor", s.serverInfoAnchor));
+    s.serverInfoMargin = ReadFloat(f_, L"server_info", L"margin", s.serverInfoMargin);
+    s.serverInfoHotbarY = ReadFloat(f_, L"server_info", L"hotbar_y", s.serverInfoHotbarY);
+    s.serverInfoScale = ReadFloat(f_, L"server_info", L"scale", s.serverInfoScale);
+    s.serverInfoBgAlpha = ReadFloat(f_, L"server_info", L"bg_transparency", s.serverInfoBgAlpha);
+    s.serverInfoAddress = ReadInt(f_, L"server_info", L"address", s.serverInfoAddress) != 0;
+    s.serverInfoPing = ReadInt(f_, L"server_info", L"ping", s.serverInfoPing) != 0;
+    s.serverInfoPlayers = ReadInt(f_, L"server_info", L"players", s.serverInfoPlayers) != 0;
 }
 
 void Config::SaveSettings() {
@@ -661,6 +683,28 @@ void Config::SaveSettings() {
     WriteVal(f_, L"durability_alert", L"enabled", b(s.duraAlertEnabled));
     WriteVal(f_, L"durability_alert", L"percent", n(s.duraAlertPct));
     WriteVal(f_, L"durability_alert", L"held", b(s.duraAlertHeld));
+    WriteVal(f_, L"cooldown", L"enabled", b(s.cooldownEnabled));
+    WriteVal(f_, L"cooldown", L"x", n(s.cooldownX));
+    WriteVal(f_, L"cooldown", L"y", n(s.cooldownY));
+    WriteVal(f_, L"cooldown", L"anchor", n(s.cooldownAnchor));
+    WriteVal(f_, L"cooldown", L"margin", n(s.cooldownMargin));
+    WriteVal(f_, L"cooldown", L"hotbar_y", n(s.cooldownHotbarY));
+    WriteVal(f_, L"cooldown", L"scale", n(s.cooldownScale));
+    WriteVal(f_, L"cooldown", L"bg_transparency", n(s.cooldownBgAlpha));
+    WriteVal(f_, L"cooldown", L"bar", b(s.cooldownBar));
+    WriteVal(f_, L"cooldown", L"count", b(s.cooldownCount));
+    WriteVal(f_, L"cooldown", L"ready", b(s.cooldownReady));
+    WriteVal(f_, L"server_info", L"enabled", b(s.serverInfoEnabled));
+    WriteVal(f_, L"server_info", L"x", n(s.serverInfoX));
+    WriteVal(f_, L"server_info", L"y", n(s.serverInfoY));
+    WriteVal(f_, L"server_info", L"anchor", n(s.serverInfoAnchor));
+    WriteVal(f_, L"server_info", L"margin", n(s.serverInfoMargin));
+    WriteVal(f_, L"server_info", L"hotbar_y", n(s.serverInfoHotbarY));
+    WriteVal(f_, L"server_info", L"scale", n(s.serverInfoScale));
+    WriteVal(f_, L"server_info", L"bg_transparency", n(s.serverInfoBgAlpha));
+    WriteVal(f_, L"server_info", L"address", b(s.serverInfoAddress));
+    WriteVal(f_, L"server_info", L"ping", b(s.serverInfoPing));
+    WriteVal(f_, L"server_info", L"players", b(s.serverInfoPlayers));
 }
 
 std::vector<QuickCommand>& Config::Commands() { return g_commands; }

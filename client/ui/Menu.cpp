@@ -685,6 +685,25 @@ namespace {
         ImGui::TextDisabled("Une notification apparaît une fois par objet, jusqu'à sa réparation.");
     }
 
+    void BodyCooldowns(Settings& s) {
+        PosControls("cooldown", s.cooldownAnchor, s.cooldownMargin, s.cooldownHotbarY, &s.cooldownScale, 0.6f, 3.0f, &s.cooldownBgAlpha);
+        RowToggle("Barre de progression", &s.cooldownBar);
+        RowToggle("Nombre restant (x12)", &s.cooldownCount);
+        RowToggle("Afficher « Prêt » pour l'objet en main", &s.cooldownReady);
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Perle de l'Ender 1 s, charge de vent 0,5 s, fruit de chorus 1 s, corne de chèvre 7 s, "
+                            "boule de neige et œufs 0,2 s, lances 0,65 à 1,15 s (durées de Bedrock).");
+        ImGui::PopTextWrapPos();
+    }
+
+    void BodyServerInfo(Settings& s) {
+        PosControls("serverinfo", s.serverInfoAnchor, s.serverInfoMargin, s.serverInfoHotbarY, &s.serverInfoScale, 0.6f, 3.0f, &s.serverInfoBgAlpha);
+        RowToggle("Adresse", &s.serverInfoAddress);
+        RowToggle("Ping", &s.serverInfoPing);
+        RowToggle("Joueurs connectés", &s.serverInfoPlayers);
+        ImGui::TextDisabled("Caché en solo.");
+    }
+
     // Cartes des modules vanilla, appelees depuis les pages existantes.
     void CardsVanillaHud(Settings& s) {
         if (BeginCard("##coords", "Coordonnées", "Ta position X Y Z et la direction regardée, comme l'option du jeu.", &s.coordsEnabled)) BodyCoords(s);
@@ -694,6 +713,10 @@ namespace {
         if (BeginCard("##clock", "Horloge", "Heure réelle et durée de ta session en jeu.", &s.clockEnabled)) BodyClock(s);
         EndCard();
         if (BeginCard("##speed", "Vitesse", "Ta vitesse de déplacement en blocs par seconde.", &s.speedEnabled)) BodySpeed(s);
+        EndCard();
+        if (BeginCard("##cooldowns", "Temps de recharge", "Secondes restantes avant de pouvoir réutiliser une perle, une corne, une lance...", &s.cooldownEnabled)) BodyCooldowns(s);
+        EndCard();
+        if (BeginCard("##serverinfo", "Infos serveur", "Adresse, ping et nombre de joueurs du serveur.", &s.serverInfoEnabled)) BodyServerInfo(s);
         EndCard();
     }
     void CardWaypoints(Settings& s) {
@@ -1602,6 +1625,8 @@ void Ui::Render() {
     Hud::RenderClock(open);
     Hud::RenderSpeed(open);
     Hud::RenderWaypoint(open);
+    Hud::RenderCooldowns(open);
+    Hud::RenderServerInfo(open);
     Hud::RenderNotifications();    // repere enregistre, alerte de durabilite
     Hud::RenderWelcome();          // message d'accueil a l'arrivee dans un monde/serveur
     Hud::RenderScreenshotToast();  // confirmation (flash + toast) apres une capture d'ecran

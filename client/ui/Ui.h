@@ -27,6 +27,8 @@ namespace Hud {
     void RenderSpeed(bool editMode);      // vitesse en blocs/s
     void RenderWaypoint(bool editMode);   // distance + fleche vers le point de repere
     void RenderNotifications();           // repere enregistre, alerte de durabilite
+    void RenderCooldowns(bool editMode);  // secondes restantes des objets en recharge
+    void RenderServerInfo(bool editMode); // adresse, ping, joueurs du serveur
     bool IsDragging();        // un element du HUD est en train d'etre deplace (menu ouvert)
     void ResetDrag();
 }
