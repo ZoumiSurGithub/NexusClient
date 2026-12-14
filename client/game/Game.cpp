@@ -937,11 +937,20 @@ bool Game::SetMoveSprint(bool on) {
     return false;
 }
 
-// BlockSource de la dimension via ClientInstance::getRegion() (vtable, d'apres Latite).
+// BlockSource de la dimension du joueur.
+// 1.26.70+ : lue directement sur le LocalPlayer (shared_ptr<BlockSource> a actor_region) ;
+// l'index vtable ClientInstance::getRegion() n'existe plus (le slot 0x1D renvoie un bool).
+// actor_region = 0 dans offsets.ini -> ancienne methode par la vtable du ClientInstance.
 static void* GetBlockSource() {
+    const Offsets& o = Config::GetOffsets();
+    if (o.actorRegion > 0) {
+        const uintptr_t lp = reinterpret_cast<uintptr_t>(Game::LocalPlayer());
+        uintptr_t bs = 0;
+        if (!lp || !SafeReadPtr(lp + o.actorRegion, bs)) return nullptr;
+        return reinterpret_cast<void*>(bs);
+    }
     uintptr_t ci = reinterpret_cast<uintptr_t>(ItemRender::ClientInstance());
     if (!ci) return nullptr;
-    const Offsets& o = Config::GetOffsets();
     __try {
         void** vt = *reinterpret_cast<void***>(ci);
         return reinterpret_cast<void* (__fastcall*)(void*)>(vt[o.clientRegionVtIdx])(reinterpret_cast<void*>(ci));
