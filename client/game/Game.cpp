@@ -62,9 +62,16 @@ namespace {
     std::atomic<int>  g_lpx{ 0 }, g_lpy{ 0 }, g_lpz{ 0 };
     std::atomic<bool> g_lpValid{ false };
     std::atomic<bool> g_diagYaw{ false };   // diagnostic : journalise les sauts de cap (yaw)
+    std::atomic<bool> g_diagMapPending{ false };   // scan couleur demande menu ouvert -> fait au retour en jeu
     inline long long MmK(int x, int z) { return ((long long)(int)x << 32) | (unsigned int)(int)z; }
 
     void MinimapSampleTick() {                         // appele depuis HkPlayerHook (thread jeu)
+        // Scan "Couleurs de la mini-map" demande depuis le menu : le joueur n'est lisible
+        // qu'en jeu (menu ouvert = capture perimee), on l'execute donc ici, au 1er tick.
+        if (g_diagMapPending.load(std::memory_order_relaxed) && Game::LocalPlayer()) {
+            g_diagMapPending.store(false, std::memory_order_relaxed);
+            Game::DiagBlockMapColor();
+        }
         if (!g_mmActive.load(std::memory_order_relaxed)) return;
         void* lp = Game::LocalPlayer();
         if (!lp) return;
@@ -1372,6 +1379,11 @@ void Game::DiagBlockMapColor() {
     int bx, by, bz;
     if (!Game::LastPlayerBlock(bx, by, bz)) {
         LOG_INFO("DiagMapColor: position joueur inconnue. Joue/bouge quelques secondes (menu ferme), puis reouvre et reessaie.");
+        return;
+    }
+    if (!Game::LocalPlayer()) {
+        g_diagMapPending.store(true, std::memory_order_relaxed);
+        LOG_INFO("DiagMapColor: scan programme -- ferme le menu, il se lance des que tu es en jeu.");
         return;
     }
     void* bs = GetBlockSource();
