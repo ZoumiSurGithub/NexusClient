@@ -14,7 +14,8 @@ python tools/check_offsets.py --ini offsets.ini --exe "C:\XboxGames\Minecraft fo
 ```
 
 Python 3.9+ suffit, sans dépendance. Code de sortie `1` si une signature est cassée
-(pratique en CI), `--json` pour une sortie machine.
+(pratique en CI), `--json` pour une sortie machine, `--lint` pour vérifier
+seulement le format sans le jeu.
 
 | Statut | Sens |
 |---|---|

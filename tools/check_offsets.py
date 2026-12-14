@@ -24,6 +24,7 @@ Exemples :
   python tools/check_offsets.py
   python tools/check_offsets.py --ini offsets.ini --exe "C:/XboxGames/Minecraft for Windows/Content/Minecraft.Windows.exe"
   python tools/check_offsets.py --json > rapport.json
+  python tools/check_offsets.py --lint        (format seul, sans le jeu : pour la CI)
 
 Code de sortie : 0 tout est bon, 1 au moins une erreur, 2 probleme d'utilisation.
 """
@@ -474,6 +475,29 @@ def check_rva(img: Image, e: Entry, value: str, source: str) -> Result:
     return r
 
 
+def lint(ini: dict[tuple[str, str], str]) -> list[Result]:
+    """Verifie le format seul (sans le jeu) : utile en CI."""
+    results = []
+    for e in ENTRIES:
+        v = ini.get((e.section.lower(), e.key.lower()))
+        if not v:
+            results.append(Result(e.section, e.key, e.label, "ABSENTE", "absente",
+                                  notes=["non renseignee" + (" (le client utilise sa valeur par defaut)" if e.default else "")]))
+            continue
+        r = Result(e.section, e.key, e.label, "OK", "ini")
+        try:
+            int(v, 0) if e.rva else parse_sig(v)
+        except (BadSig, ValueError) as ex:
+            r.status, r.notes = "ERREUR", [f"valeur mal formee : {ex}"]
+        results.append(r)
+    for (sec, k), v in ini.items():
+        if (sec, k) not in KNOWN and SIG_LIKE.match(v):
+            r = Result(sec, k, f"[{sec}] {k}", "ATTENTION", "ini",
+                       notes=["cle inconnue du client (faute de frappe ? elle est ignoree en jeu)"])
+            results.append(r)
+    return results
+
+
 def _warn(r: Result, msg: str):
     if r.status == "OK":
         r.status = "ATTENTION"
@@ -540,6 +564,7 @@ def main(argv=None) -> int:
     src = ap.add_mutually_exclusive_group()
     src.add_argument("--exe", help="Minecraft.Windows.exe ou dump memoire a analyser")
     src.add_argument("--process", nargs="?", const=DEFAULT_PROCESS, help="lire le jeu lance (Windows)")
+    src.add_argument("--lint", action="store_true", help="verifier seulement le format, sans le jeu (CI)")
     ap.add_argument("--json", action="store_true", help="sortie JSON")
     ap.add_argument("--no-color", action="store_true")
     a = ap.parse_args(argv)
@@ -552,6 +577,14 @@ def main(argv=None) -> int:
         print("offsets.ini introuvable : passe --ini CHEMIN", file=sys.stderr)
         return 2
     ini = read_ini(ini_path)
+
+    if a.lint:
+        results = lint(ini)
+        for r in results:
+            print(f"  {r.status:<11} [{r.section}] {r.key}" + "".join(f"\n  {'':<11} - {n}" for n in r.notes))
+        bad = [r for r in results if r.status == "ERREUR"]
+        print(f"\n{len(bad)} erreur(s) de format.")
+        return 1 if bad else 0
 
     try:
         if a.exe:
