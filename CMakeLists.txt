@@ -115,7 +115,8 @@ add_library(Nexus SHARED
     client/modules/DiscordRPC.cpp
     client/modules/Screenshot.cpp
     client/ui/Hud.cpp
-    client/ui/Menu.cpp)
+    client/ui/Menu.cpp
+    client/ui/DetachedMenu.cpp)
 target_include_directories(Nexus PRIVATE client third_party ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(Nexus PRIVATE imgui minhook d3d11 d3d12 dxgi ws2_32 shell32 ole32 windowscodecs)
 target_compile_definitions(Nexus PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)

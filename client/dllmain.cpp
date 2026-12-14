@@ -5,6 +5,7 @@
 #include "hooks/RenderHook.h"
 #include "hooks/MouseBlock.h"
 #include "hooks/FocusGrab.h"
+#include "ui/DetachedMenu.h"
 #include "game/Game.h"
 #include "game/ItemRender.h"
 #include "modules/AutoSprint.h"
@@ -148,6 +149,7 @@ namespace {
         Config::SaveSettings();    // on n'oublie aucun reglage au dechargement
         for (int i = 0; i < 100 && ChatSender::Busy(); ++i) Sleep(30); // envoi de chat en cours
         DiscordRPC::Stop();        // efface la presence Discord
+        DetachedMenu::Shutdown();  // fenetre du menu detachee (avant de couper le rendu ImGui)
         RenderHook::RequestShutdown();
         for (int i = 0; i < 40 && !RenderHook::IsShutdownComplete(); ++i) Sleep(50);
 
