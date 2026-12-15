@@ -487,7 +487,7 @@ struct Settings {
     // Boost FPS : reglages graphiques du jeu (appliques par le launcher, voir GameOptions.h)
     // + allegements cote Nexus (animations du menu/HUD coupees, priorite du processus).
     GameOptions::BoostChoices fpsBoost;
-    bool  fpsBoostPriority = true;      // Minecraft en priorite "au-dessus de la normale" + pas d'economie d'energie
+    bool  fpsBoostPriority = false;     // Minecraft en priorite "au-dessus de la normale" + pas d'economie d'energie (gain non prouve : desactive par defaut)
 
     // Mode demo : affiche de fausses valeurs (utile tant que les offsets ne sont pas configures)
     bool  demoMode = false;
