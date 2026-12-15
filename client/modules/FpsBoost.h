@@ -1,7 +1,8 @@
 #pragma once
 // Boost FPS : retire ce qui coute des images sans toucher au gameplay.
-//  - Reglages graphiques de Minecraft (options.txt) : choisis ici, appliques par le launcher
-//    au prochain lancement du jeu (Minecraft ecrase options.txt tant qu'il tourne).
+//  - Reglages graphiques de Minecraft (options.txt) : Minecraft ne les lit qu'au demarrage.
+//    Nexus les ecrit tout de suite, et le launcher les reecrit juste avant de lancer le jeu
+//    (au cas ou Minecraft aurait remis ses valeurs en se fermant).
 //  - Cote Nexus, tout de suite : animations du menu et du HUD coupees, Minecraft en priorite
 //    "au-dessus de la normale" et sans bridage d'economie d'energie de Windows.
 namespace FpsBoost {
@@ -12,5 +13,6 @@ namespace FpsBoost {
     bool Active();        // boost active dans les reglages
     bool ReducedFx();     // animations de Nexus a couper (= boost actif)
     bool GameApplied();   // options.txt portait deja le boost au demarrage de Nexus
-    int  OptionsFiles();  // nombre d'options.txt trouves (0 = dossier de Minecraft introuvable)
+    int  OptionsFiles();
+    bool PendingRestart();  // des reglages du jeu attendent un redemarrage de Minecraft  // nombre d'options.txt trouves (0 = dossier de Minecraft introuvable)
 }

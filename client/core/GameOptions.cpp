@@ -58,6 +58,16 @@ namespace {
         return true;
     }
 
+    // Valeur a ecrire pour une cle : "<=N" = plafond applique a la valeur d'origine.
+    std::string Target(const std::string& want, const std::string& original) {
+        if (want.rfind("<=", 0) != 0) return want;
+        const std::string cap = want.substr(2);
+        try {
+            if (std::stod(original) <= std::stod(cap)) return original;
+        } catch (...) {}
+        return cap;
+    }
+
     fs::path BackupPath(const fs::path& optionsTxt) { return optionsTxt.string() + ".nexus-boost"; }
 
     std::map<std::string, std::string> ReadBackup(const fs::path& b) {
@@ -93,11 +103,13 @@ std::vector<std::pair<std::string, std::string>> GameOptions::DesiredValues(cons
         d.push_back({ "gfx_vsync", "0" });
         d.push_back({ "gfx_max_framerate", "0" });        // 0 = pas de limite
     }
+    if (c.renderDistance > 0)                              // gfx_viewdistance est en blocs (16 par chunk)
+        d.push_back({ "gfx_viewdistance", "<=" + std::to_string(c.renderDistance * 16) });
     return d;
 }
 
 int GameOptions::SyncFile(const fs::path& optionsTxt,
-                          const std::vector<std::pair<std::string, std::string>>& desired) {
+                          const std::vector<std::pair<std::string, std::string>>& desired, bool keepBackup) {
     std::vector<std::string> lines; bool crlf = true;
     if (!ReadLines(optionsTxt, lines, crlf)) return -1;
 
@@ -113,13 +125,14 @@ int GameOptions::SyncFile(const fs::path& optionsTxt,
         if (w != want.end()) {
             // Cle a booster : on garde la valeur d'origine une seule fois (pas la valeur boostee).
             if (!backup.count(k)) backup[k] = v;
-            if (v != w->second) { line = k + ":" + w->second; ++changed; }
+            const std::string t = Target(w->second, backup[k]);
+            if (v != t) { line = k + ":" + t; ++changed; }
         } else {
             // Cle boostee auparavant mais plus voulue : remettre la valeur d'origine.
             auto b = backup.find(k);
             if (b != backup.end()) {
                 if (v != b->second) { line = k + ":" + b->second; ++changed; }
-                backup.erase(b);
+                if (!keepBackup) backup.erase(b);
             }
         }
     }
@@ -145,6 +158,23 @@ int GameOptions::SyncFile(const fs::path& optionsTxt,
         if (changed && !WriteLines(optionsTxt, lines, crlf)) return -1;
     }
     return changed;
+}
+
+bool GameOptions::Matches(const fs::path& optionsTxt,
+                          const std::vector<std::pair<std::string, std::string>>& desired) {
+    if (desired.empty()) return false;
+    std::vector<std::string> lines; bool crlf = false;
+    if (!ReadLines(optionsTxt, lines, crlf)) return false;
+    const std::map<std::string, std::string> backup = ReadBackup(BackupPath(optionsTxt));
+    std::map<std::string, std::string> cur;
+    for (const auto& l : lines) { std::string k, v; if (SplitKv(l, k, v)) cur[k] = v; }
+    for (const auto& [k, want] : desired) {
+        auto c = cur.find(k);
+        if (c == cur.end()) continue;                  // cle absente de cette version : ignoree
+        auto b = backup.find(k);
+        if (c->second != Target(want, b != backup.end() ? b->second : c->second)) return false;
+    }
+    return true;
 }
 
 bool GameOptions::IsApplied(const fs::path& optionsTxt) {
@@ -199,15 +229,16 @@ GameOptions::BoostChoices GameOptions::LoadChoices() {
     c.waterParticles = rd(L"water_particles", c.waterParticles);
     c.antialiasing   = rd(L"antialiasing", c.antialiasing);
     c.vsync          = rd(L"vsync", c.vsync);
+    c.renderDistance = static_cast<int>(GetPrivateProfileIntW(L"fps_boost", L"render_distance", 0, ini.c_str()));
     return c;
 }
 
-GameOptions::SyncResult GameOptions::SyncAll(const BoostChoices& c) {
+GameOptions::SyncResult GameOptions::SyncAll(const BoostChoices& c, bool keepBackup) {
     SyncResult r;
     const auto desired = DesiredValues(c);
     for (const auto& f : FindOptionsFiles()) {
         ++r.files;
-        const int n = SyncFile(f, desired);
+        const int n = SyncFile(f, desired, keepBackup);
         if (n < 0) ++r.failed; else r.changed += n;
     }
     return r;

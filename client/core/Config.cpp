@@ -582,6 +582,7 @@ void Config::LoadSettings() {
     s.fpsBoost.waterParticles = ReadInt(f_, L"fps_boost", L"water_particles", s.fpsBoost.waterParticles) != 0;
     s.fpsBoost.antialiasing = ReadInt(f_, L"fps_boost", L"antialiasing", s.fpsBoost.antialiasing) != 0;
     s.fpsBoost.vsync = ReadInt(f_, L"fps_boost", L"vsync", s.fpsBoost.vsync) != 0;
+    s.fpsBoost.renderDistance = static_cast<int>(ReadInt(f_, L"fps_boost", L"render_distance", s.fpsBoost.renderDistance));
     s.fpsBoostPriority = ReadInt(f_, L"fps_boost", L"priority", s.fpsBoostPriority) != 0;
 }
 
@@ -896,6 +897,7 @@ void Config::SaveSettings() {
     WriteVal(f_, L"fps_boost", L"water_particles", b(s.fpsBoost.waterParticles));
     WriteVal(f_, L"fps_boost", L"antialiasing", b(s.fpsBoost.antialiasing));
     WriteVal(f_, L"fps_boost", L"vsync", b(s.fpsBoost.vsync));
+    WriteVal(f_, L"fps_boost", L"render_distance", n(s.fpsBoost.renderDistance));
     WriteVal(f_, L"fps_boost", L"priority", b(s.fpsBoostPriority));
 }
 

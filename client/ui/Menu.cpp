@@ -680,12 +680,10 @@ namespace {
         const ImVec4 green(0.45f, 0.85f, 0.45f, 1.f), orange(1.f, 0.70f, 0.25f, 1.f);
         if (FpsBoost::OptionsFiles() == 0)
             ImGui::TextColored(orange, "Réglages de Minecraft introuvables : seuls les allègements de Nexus s'appliquent.");
-        else if (b.enabled && FpsBoost::GameApplied())
-            ImGui::TextColored(green, "Actif dans le jeu. Les changements ici s'appliqueront au prochain lancement.");
+        else if (FpsBoost::PendingRestart())
+            ImGui::TextColored(orange, "Ferme puis relance Minecraft pour appliquer les réglages du jeu (Minecraft ne les lit qu'au démarrage).");
         else if (b.enabled)
-            ImGui::TextColored(orange, "Relance Minecraft depuis le launcher Nexus pour appliquer les réglages du jeu.");
-        else if (FpsBoost::GameApplied())
-            ImGui::TextColored(orange, "Tes réglages d'origine seront remis au prochain lancement depuis le launcher.");
+            ImGui::TextColored(green, "Actif dans le jeu.");
         ImGui::PopTextWrapPos();
         ImGui::Dummy({ 0.f, 4.f });
 
@@ -701,7 +699,20 @@ namespace {
         RowToggle("Anticrénelage", &b.antialiasing);
         RowToggle("Synchro verticale (VSync)", &b.vsync);
         BoostNote("Activé = coupé. Les graphismes passent en mode Simple. Sans VSync, les FPS ne sont plus bloqués mais l'image peut se « déchirer » : à essayer. "
-                  "La distance de rendu et le champ de vision ne sont pas touchés. Tout revient comme avant si tu désactives le boost.");
+                  "Tout revient comme avant si tu désactives le boost.");
+        ImGui::Dummy({ 0.f, 4.f });
+
+        // Distance de rendu : le plus gros levier, mais on voit moins loin -> au choix du joueur.
+        {
+            static const char* dists[] = { "Inchangée", "16 chunks", "12 chunks", "8 chunks" };
+            static const int   vals[]  = { 0, 16, 12, 8 };
+            int sel = 0;
+            for (int i = 0; i < 4; ++i) if (b.renderDistance == vals[i]) sel = i;
+            RowLabel("Distance de rendu max");
+            if (Segmented("bstdist", &sel, dists, 4)) b.renderDistance = vals[sel];
+            BoostNote("Le réglage qui fait gagner le plus, surtout avec beaucoup d'arbres ou de relief. "
+                      "Tu vois moins loin, donc c'est à toi de choisir. Ne monte jamais au-dessus de ta distance actuelle.");
+        }
         ImGui::Dummy({ 0.f, 4.f });
 
         ImGui::TextUnformatted("Nexus");
