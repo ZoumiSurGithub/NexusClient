@@ -2,14 +2,18 @@
 // Fenetre stylisee facon client Nexus : nouveautes, selection de version (client + Minecraft),
 // et lancement (injection si un client existe pour la version, sinon Minecraft seul).
 #include <windows.h>
+#include <windowsx.h>
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <dwmapi.h>
 #include <thread>
 #include <atomic>
 #include <cmath>
+#include <array>
+#include <vector>
 
 #include "imgui.h"
+#include "imgui_internal.h"   // degrades (ShadeVerts...) et primitives bas niveau
 #include "backends/imgui_impl_win32.h"
 #include "backends/imgui_impl_dx11.h"
 
@@ -105,9 +109,41 @@ static void CleanupDevice() {
     if (g_device) { g_device->Release(); g_device = nullptr; }
 }
 
+// --- Fenetre sans bordure : barre de titre dessinee par ImGui ----------------------
+// Hauteur de la barre de titre et zones cliquables de celle-ci (onglets, boutons) qui ne
+// doivent pas servir a deplacer la fenetre. Remplies a chaque image par l'interface.
+static float g_titleH = 56.f;
+static std::vector<ImVec4> g_noDrag;
+
 static LRESULT WINAPI WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp)) return true;
     switch (msg) {
+        case WM_NCCALCSIZE:
+            if (wp == TRUE) return 0;          // toute la fenetre est zone client (pas de cadre Windows)
+            break;
+        case WM_NCACTIVATE:
+            return DefWindowProcW(hwnd, msg, wp, -1);  // -1 : ne pas redessiner l'ancien cadre
+        case WM_NCHITTEST: {
+            POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+            ScreenToClient(hwnd, &pt);
+            RECT rc; GetClientRect(hwnd, &rc);
+            const int b = 6;                   // bords de redimensionnement
+            const bool L = pt.x < b, R = pt.x >= rc.right - b, T = pt.y < b, B = pt.y >= rc.bottom - b;
+            if (T && L) return HTTOPLEFT;    if (T && R) return HTTOPRIGHT;
+            if (B && L) return HTBOTTOMLEFT; if (B && R) return HTBOTTOMRIGHT;
+            if (L) return HTLEFT; if (R) return HTRIGHT; if (T) return HTTOP; if (B) return HTBOTTOM;
+            if (pt.y < (LONG)g_titleH) {
+                for (const ImVec4& r : g_noDrag)
+                    if (pt.x >= r.x && pt.x < r.z && pt.y >= r.y && pt.y < r.w) return HTCLIENT;
+                return HTCAPTION;                // glisser la barre de titre deplace la fenetre
+            }
+            return HTCLIENT;
+        }
+        case WM_GETMINMAXINFO: {
+            auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
+            mmi->ptMinTrackSize.x = 920; mmi->ptMinTrackSize.y = 640;
+            return 0;
+        }
         case WM_SIZE:
             if (g_device && wp != SIZE_MINIMIZED) {
                 CleanupRenderTarget();
@@ -121,63 +157,72 @@ static LRESULT WINAPI WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 // --- Palette Nexus --------------------------------------------------------------
-static const ImU32 kAccent   = IM_COL32(139,  92, 246, 255);  // violet Nexus (#8B5CF6)
-static const ImU32 kAccentHi = IM_COL32(167, 139, 250, 255);  // #A78BFA
-static const ImU32 kBgTop    = IM_COL32( 16,  15,  23, 255);
-static const ImU32 kBgBot    = IM_COL32( 10,  10,  16, 255);
-static const ImU32 kCard     = IM_COL32( 23,  22,  32, 255);
-static const ImU32 kCardBord = IM_COL32(255, 255, 255,  14);
+static const ImU32 kAccent    = IM_COL32(139,  92, 246, 255);  // violet Nexus (#8B5CF6)
+static const ImU32 kAccentHi  = IM_COL32(167, 139, 250, 255);  // #A78BFA
+static const ImU32 kAccentLo  = IM_COL32(109,  40, 217, 255);  // #6D28D9
+static const ImU32 kPink      = IM_COL32(236,  72, 153, 255);  // #EC4899
+static const ImU32 kBg        = IM_COL32( 11,  10,  17, 255);  // fond general
+static const ImU32 kBar       = IM_COL32( 15,  14,  23, 255);  // barre de titre / dock
+static const ImU32 kCard      = IM_COL32( 21,  20,  31, 255);
+static const ImU32 kCardHi    = IM_COL32( 28,  26,  41, 255);
+static const ImU32 kLine      = IM_COL32(255, 255, 255,  14);
+static const ImU32 kText      = IM_COL32(238, 237, 245, 255);
+static const ImU32 kTextDim   = IM_COL32(150, 148, 172, 255);
+static const ImU32 kTextFaint = IM_COL32(104, 102, 128, 255);
+static const ImU32 kGood      = IM_COL32( 74, 222, 128, 255);
+static const ImU32 kWarn      = IM_COL32(251, 191,  36, 255);
+static const ImU32 kInfo      = IM_COL32( 96, 165, 250, 255);
 
-// --- Style de base (couleurs douces, coins arrondis) ----------------------------
+// --- Polices (Segoe UI ; repli sur la police ImGui si absentes) -----------------
+static ImFont* g_fBody  = nullptr;   // texte courant
+static ImFont* g_fSemi  = nullptr;   // libelles, boutons
+static ImFont* g_fSmall = nullptr;   // petites etiquettes en majuscules
+static ImFont* g_fTitle = nullptr;   // titres de page
+static ImFont* g_fHero  = nullptr;   // grand titre de l'accueil
+static ImFont* F(ImFont* f) { return f ? f : ImGui::GetFont(); }
+
+// --- Style de base ---------------------------------------------------------------
 static void ApplyNexusStyle() {
     ImGuiStyle& s = ImGui::GetStyle();
     s.WindowRounding = 0.f; s.FrameRounding = 8.f; s.GrabRounding = 8.f;
-    s.ChildRounding = 14.f; s.PopupRounding = 8.f;
-    s.WindowPadding = ImVec2(26, 22); s.FramePadding = ImVec2(12, 9); s.ItemSpacing = ImVec2(12, 10);
-    s.ScrollbarRounding = 8.f; s.ScrollbarSize = 11.f; s.WindowBorderSize = 0.f; s.ChildBorderSize = 1.f;
-    s.PopupBorderSize = 0.f;
+    s.ChildRounding = 14.f; s.PopupRounding = 12.f;
+    s.WindowPadding = ImVec2(0, 0); s.FramePadding = ImVec2(12, 9); s.ItemSpacing = ImVec2(12, 10);
+    s.ScrollbarRounding = 8.f; s.ScrollbarSize = 9.f; s.WindowBorderSize = 0.f; s.ChildBorderSize = 0.f;
+    s.PopupBorderSize = 1.f; s.SelectableTextAlign = ImVec2(0.f, 0.5f);
     ImVec4* c = s.Colors;
     const ImVec4 accent  = ImGui::ColorConvertU32ToFloat4(kAccent);
-    const ImVec4 accentH = ImGui::ColorConvertU32ToFloat4(kAccentHi);
-    c[ImGuiCol_WindowBg]      = ImVec4(0.055f,0.050f,0.080f,1.00f);
-    c[ImGuiCol_ChildBg]       = ImGui::ColorConvertU32ToFloat4(kCard);
-    c[ImGuiCol_PopupBg]       = ImVec4(0.10f, 0.095f,0.14f, 0.98f);
-    c[ImGuiCol_Border]        = ImGui::ColorConvertU32ToFloat4(kCardBord);
+    c[ImGuiCol_WindowBg]      = ImGui::ColorConvertU32ToFloat4(kBg);
+    c[ImGuiCol_ChildBg]       = ImVec4(0, 0, 0, 0);
+    c[ImGuiCol_PopupBg]       = ImVec4(0.085f, 0.080f, 0.125f, 0.99f);
+    c[ImGuiCol_Border]        = ImVec4(1, 1, 1, 0.07f);
     c[ImGuiCol_FrameBg]       = ImVec4(0.12f, 0.12f, 0.17f, 1.00f);
     c[ImGuiCol_FrameBgHovered]= ImVec4(0.17f, 0.16f, 0.24f, 1.00f);
     c[ImGuiCol_FrameBgActive] = ImVec4(0.20f, 0.18f, 0.30f, 1.00f);
     c[ImGuiCol_Button]        = ImVec4(0.18f, 0.17f, 0.26f, 1.00f);
     c[ImGuiCol_ButtonHovered] = ImVec4(0.24f, 0.22f, 0.34f, 1.00f);
     c[ImGuiCol_ButtonActive]  = ImVec4(0.28f, 0.24f, 0.40f, 1.00f);
-    c[ImGuiCol_Header]        = ImVec4(0.20f, 0.18f, 0.30f, 1.00f);
-    c[ImGuiCol_HeaderHovered] = accentH;
-    c[ImGuiCol_HeaderActive]  = accent;
+    c[ImGuiCol_Header]        = ImVec4(0.545f, 0.36f, 0.965f, 0.22f);
+    c[ImGuiCol_HeaderHovered] = ImVec4(1, 1, 1, 0.06f);
+    c[ImGuiCol_HeaderActive]  = ImVec4(0.545f, 0.36f, 0.965f, 0.30f);
     c[ImGuiCol_CheckMark]     = accent;
     c[ImGuiCol_SliderGrab]    = accent;
-    c[ImGuiCol_Separator]     = ImGui::ColorConvertU32ToFloat4(kCardBord);
+    c[ImGuiCol_Separator]     = ImGui::ColorConvertU32ToFloat4(kLine);
     c[ImGuiCol_ScrollbarBg]   = ImVec4(0,0,0,0);
     c[ImGuiCol_ScrollbarGrab] = ImVec4(1,1,1,0.10f);
     c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(1,1,1,0.18f);
-    c[ImGuiCol_Text]          = ImVec4(0.93f, 0.93f, 0.96f, 1.00f);
-    c[ImGuiCol_TextDisabled]  = ImVec4(0.52f, 0.52f, 0.62f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabActive]  = ImVec4(1,1,1,0.24f);
+    c[ImGuiCol_Text]          = ImGui::ColorConvertU32ToFloat4(kText);
+    c[ImGuiCol_TextDisabled]  = ImGui::ColorConvertU32ToFloat4(kTextDim);
+    c[ImGuiCol_NavHighlight]  = ImVec4(0.65f, 0.55f, 0.98f, 0.6f);
 }
 
-// --- Petits composants "modernes" -----------------------------------------------
-// Libelle de section : petites majuscules grisees, avec espacement.
-static void SectionLabel(const char* txt) {
-    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(135,133,158,255));
-    ImGui::SetWindowFontScale(0.82f);
-    ImGui::TextUnformatted(txt);
-    ImGui::SetWindowFontScale(1.0f);
-    ImGui::PopStyleColor();
-    ImGui::Dummy(ImVec2(0, 2));
-}
-
+// --- Outils de dessin -------------------------------------------------------------
 // Valeur animee par widget : avance en douceur (ease exponentiel) vers 'target' a chaque image.
-// Rend les survols/clics fluides malgre le mode immediat d'ImGui.
 static float Anim(ImGuiID id, float target, float speed = 14.f) {
     static std::map<ImGuiID, float> store;
-    float& v = store[id];
+    auto it = store.find(id);
+    if (it == store.end()) it = store.emplace(id, target).first;   // 1re image : pas d'animation parasite
+    float& v = it->second;
     float dt = ImGui::GetIO().DeltaTime; if (dt > 0.1f) dt = 0.1f;
     v += (target - v) * (1.f - std::exp(-speed * dt));
     if (std::fabs(v - target) < 0.0015f) v = target;
@@ -188,12 +233,64 @@ static ImU32 LerpCol(ImU32 a, ImU32 b, float t) {
     return ImGui::ColorConvertFloat4ToU32(ImVec4(ca.x + (cb.x - ca.x) * t, ca.y + (cb.y - ca.y) * t,
                                                  ca.z + (cb.z - ca.z) * t, ca.w + (cb.w - ca.w) * t));
 }
+static ImU32 WithAlpha(ImU32 c, float a) {
+    const int al = (int)(((c >> IM_COL32_A_SHIFT) & 0xFF) * (a < 0 ? 0 : a > 1 ? 1 : a));
+    return (c & ~IM_COL32_A_MASK) | ((ImU32)al << IM_COL32_A_SHIFT);
+}
+static void Text(ImDrawList* dl, ImFont* f, ImVec2 p, ImU32 col, const char* t) {
+    dl->AddText(F(f), F(f)->FontSize, p, col, t);
+}
+static ImVec2 Measure(ImFont* f, const char* t) { return F(f)->CalcTextSizeA(F(f)->FontSize, FLT_MAX, 0.f, t); }
 
-// Logo Nexus facon "hero" : hexagone pointu a contour degrade (violet -> violet fonce),
-// un "N", et deux noeuds (violet clair en haut-gauche, rose en bas-droite).
-static void DrawNexusMark(ImDrawList* dl, ImVec2 c, float r) {
-    const ImU32 cTL = IM_COL32(167,139,250,255), cMid = IM_COL32(139,92,246,255),
-                cBR = IM_COL32(109, 40,217,255), cPink = IM_COL32(236, 72,153,255);
+// Coupe un texte UTF-8 pour qu'il tienne dans maxW (ajoute "…").
+static std::string Ellipsize(ImFont* f, std::string s, float maxW) {
+    if (Measure(f, s.c_str()).x <= maxW) return s;
+    while (!s.empty()) {
+        do { s.pop_back(); } while (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80);
+        if (!s.empty()) s.pop_back();
+        if (Measure(f, (s + "\xE2\x80\xA6").c_str()).x <= maxW) return s + "\xE2\x80\xA6";
+    }
+    return s;
+}
+
+// Rectangle arrondi rempli d'un degrade lineaire (p0 -> p1).
+static void GradientRect(ImDrawList* dl, ImVec2 a, ImVec2 b, float r, ImU32 c0, ImU32 c1, ImVec2 g0, ImVec2 g1, ImDrawFlags fl = 0) {
+    const int v0 = dl->VtxBuffer.Size;
+    dl->AddRectFilled(a, b, IM_COL32_WHITE, r, fl);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, g0, g1, c0, c1);
+}
+
+// Halo radial doux (centre colore -> bord transparent).
+static void Glow(ImDrawList* dl, ImVec2 c, float rad, ImU32 col, int seg = 48) {
+    const ImVec2 uv = dl->_Data->TexUvWhitePixel;
+    const ImU32 edge = WithAlpha(col, 0.f);
+    dl->PrimReserve(seg * 3, seg + 1);
+    const ImDrawIdx base = (ImDrawIdx)dl->_VtxCurrentIdx;
+    dl->PrimWriteVtx(c, uv, col);
+    for (int i = 0; i < seg; ++i) {
+        const float a = 6.2831853f * i / seg;
+        dl->PrimWriteVtx(ImVec2(c.x + std::cos(a) * rad, c.y + std::sin(a) * rad), uv, edge);
+    }
+    for (int i = 0; i < seg; ++i) {
+        dl->PrimWriteIdx(base);
+        dl->PrimWriteIdx((ImDrawIdx)(base + 1 + i));
+        dl->PrimWriteIdx((ImDrawIdx)(base + 1 + (i + 1) % seg));
+    }
+}
+
+// Ombre portee douce sous une carte.
+static void Shadow(ImDrawList* dl, ImVec2 a, ImVec2 b, float r, float a0 = 0.35f) {
+    for (int i = 4; i >= 1; --i) {
+        const float e = i * 3.f;
+        dl->AddRectFilled(ImVec2(a.x - e * 0.5f, a.y - e * 0.2f), ImVec2(b.x + e * 0.5f, b.y + e),
+                          IM_COL32(0, 0, 0, (int)(255 * a0 / (i * 2.2f))), r + e);
+    }
+}
+
+// Logo Nexus : hexagone pointu a contour degrade, un "N" et deux noeuds.
+static void DrawNexusMark(ImDrawList* dl, ImVec2 c, float r, float alpha = 1.f) {
+    const ImU32 cTL = WithAlpha(kAccentHi, alpha), cMid = WithAlpha(kAccent, alpha),
+                cBR = WithAlpha(kAccentLo, alpha), cPk = WithAlpha(kPink, alpha);
     auto grad = [&](float t){ t = t<0?0:(t>1?1:t);
         return t<0.5f ? LerpCol(cTL,cMid,t*2.f) : LerpCol(cMid,cBR,(t-0.5f)*2.f); };
     ImVec2 hx[6]; float tv[6];
@@ -201,45 +298,29 @@ static void DrawNexusMark(ImDrawList* dl, ImVec2 c, float r) {
         hx[i] = { c.x + std::cos(a)*r, c.y + std::sin(a)*r };
         tv[i] = 0.5f + ((hx[i].x-c.x)+(hx[i].y-c.y))/(2.4f*r); }
     const float hw = std::fmax(1.5f, r*0.11f);
-    for (int i = 0; i < 6; ++i) { const int j=(i+1)%6; dl->AddLine(hx[i],hx[j], grad((tv[i]+tv[j])*0.5f), hw); }
-    const float s = r/46.f, w = 8.f*s;                              // "N" (repere hero /46)
+    const int v0 = dl->VtxBuffer.Size;                                 // contour ferme (angles propres)
+    dl->AddPolyline(hx, 6, IM_COL32_WHITE, ImDrawFlags_Closed, hw);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), cTL, cBR);
+    (void)tv;
+    const float s = r/46.f, w = 8.f*s;
     const ImVec2 nBL(c.x-16*s,c.y+22*s), nTL(c.x-16*s,c.y-16*s), nBR(c.x+16*s,c.y+16*s), nTR(c.x+16*s,c.y-22*s);
     dl->AddLine(nBL,nTL,cMid,w); dl->AddLine(nTL,nBR,grad(0.62f),w); dl->AddLine(nBR,nTR,grad(0.8f),w);
     dl->AddCircleFilled(nBL,w*0.5f,cMid,12); dl->AddCircleFilled(nTR,w*0.5f,grad(0.8f),12);
-    dl->AddCircleFilled(nTL,6.f*s,cTL,16);  dl->AddCircleFilled(nBR,6.f*s,cPink,16);  // noeuds
+    dl->AddCircleFilled(nTL,6.f*s,cTL,16);  dl->AddCircleFilled(nBR,6.f*s,cPk,16);
 }
 
-// Bouton principal arrondi, anime : halo + brillance au survol, leger ecrasement au clic.
-static bool AccentButton(const char* id, const char* label, const ImVec2& size, bool enabled) {
-    ImGui::BeginDisabled(!enabled);
-    const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    const bool pressed = ImGui::InvisibleButton(id, size);
-    const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
-    const ImGuiID iid = ImGui::GetItemID();
-    const float hv = enabled ? Anim(iid, hov ? 1.f : 0.f) : 0.f;
-    const float av = enabled ? Anim(iid + 1u, act ? 1.f : 0.f, 24.f) : 0.f;
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float ins = 1.8f * av;                                   // ecrasement au clic
-    const ImVec2 p(p0.x + ins, p0.y + ins), pmax(p0.x + size.x - ins, p0.y + size.y - ins);
-    const float r = 11.f;
-    if (enabled && hv > 0.01f) {                                   // halo qui respire
-        const float e = 5.f * hv;
-        dl->AddRectFilled(ImVec2(p.x - e, p.y - e), ImVec2(pmax.x + e, pmax.y + e),
-                          IM_COL32(143, 99, 235, (int)(70 * hv)), r + e);
-    }
-    ImU32 base = !enabled ? IM_COL32(48, 46, 64, 255) : LerpCol(kAccent, kAccentHi, hv);
-    if (enabled) base = LerpCol(base, IM_COL32(120, 82, 210, 255), av);
-    dl->AddRectFilled(p, pmax, base, r);
-    dl->AddRect(p, pmax, IM_COL32(255, 255, 255, (int)(28 + 42 * hv)), r, 0, 1.2f);
-    const ImVec2 ts = ImGui::CalcTextSize(label);
-    dl->AddText(ImVec2(p0.x + (size.x - ts.x) * 0.5f, p0.y + (size.y - ts.y) * 0.5f),
-                IM_COL32(255, 255, 255, enabled ? 255 : 140), label);
-    ImGui::EndDisabled();
-    return pressed && enabled;
+// Petite fleche "chevron" vers le bas / la droite.
+static void Chevron(ImDrawList* dl, ImVec2 c, float s, ImU32 col, bool down = true) {
+    if (down) dl->AddPolyline(std::array<ImVec2,3>{ ImVec2(c.x - s, c.y - s * 0.5f), ImVec2(c.x, c.y + s * 0.5f), ImVec2(c.x + s, c.y - s * 0.5f) }.data(), 3, col, 0, 1.6f);
+    else      dl->AddPolyline(std::array<ImVec2,3>{ ImVec2(c.x - s * 0.5f, c.y - s), ImVec2(c.x + s * 0.5f, c.y), ImVec2(c.x - s * 0.5f, c.y + s) }.data(), 3, col, 0, 1.6f);
 }
 
-// Bouton secondaire arrondi, anime (fond qui s'eclaircit au survol/clic).
-static bool GhostButton(const char* label, const ImVec2& size, bool enabled) {
+// Zones de la barre de titre a NE PAS traiter comme poignee de deplacement (onglets, boutons).
+static void NoDrag() { const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax(); g_noDrag.push_back(ImVec4(a.x, a.y, b.x, b.y)); }
+
+// --- Composants -------------------------------------------------------------------
+// Bouton secondaire (fond translucide qui s'eclaircit au survol/clic).
+static bool GhostButton(const char* label, const ImVec2& size, bool enabled = true) {
     ImGui::BeginDisabled(!enabled);
     ImVec2 sz = size; if (sz.x <= 0.f) sz.x = ImGui::GetContentRegionAvail().x;
     const bool pressed = ImGui::InvisibleButton(label, sz);
@@ -247,17 +328,49 @@ static bool GhostButton(const char* label, const ImVec2& size, bool enabled) {
     const ImGuiID iid = ImGui::GetItemID();
     const float hv = enabled ? Anim(iid, hov ? 1.f : 0.f) : 0.f;
     const float av = enabled ? Anim(iid + 1u, act ? 1.f : 0.f, 24.f) : 0.f;
-    const ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float r = 9.f;
-    dl->AddRectFilled(rmin, rmax, IM_COL32(150, 140, 200, enabled ? (int)(26 + 38 * hv + 22 * av) : 14), r);
-    dl->AddRect(rmin, rmax, IM_COL32(255, 255, 255, (int)(16 + 36 * hv)), r, 0, 1.f);
-    const ImVec2 ts = ImGui::CalcTextSize(label);
-    dl->AddText(ImVec2(rmin.x + (sz.x - ts.x) * 0.5f, rmin.y + (sz.y - ts.y) * 0.5f),
-                IM_COL32(230, 230, 245, enabled ? 255 : 140), label);
+    dl->AddRectFilled(a, b, IM_COL32(255, 255, 255, enabled ? (int)(10 + 14 * hv + 10 * av) : 6), 9.f);
+    dl->AddRect(a, b, IM_COL32(255, 255, 255, (int)(16 + 26 * hv)), 9.f, 0, 1.f);
+    const char* end = ImGui::FindRenderedTextEnd(label);
+    const std::string vis(label, end);
+    const ImVec2 ts = Measure(g_fSemi, vis.c_str());
+    Text(dl, g_fSemi, ImVec2(a.x + (sz.x - ts.x) * 0.5f, a.y + (sz.y - ts.y) * 0.5f), IM_COL32(230, 229, 242, enabled ? 255 : 120), vis.c_str());
     ImGui::EndDisabled();
     return pressed && enabled;
 }
+
+// Interrupteur on/off anime. Renvoie true si la valeur a change.
+static bool Toggle(const char* id, bool* v) {
+    const ImVec2 sz(44, 24);
+    const bool pressed = ImGui::InvisibleButton(id, sz);
+    if (pressed) *v = !*v;
+    const ImGuiID iid = ImGui::GetItemID();
+    const float t = Anim(iid, *v ? 1.f : 0.f, 18.f);
+    const float hv = Anim(iid + 1u, ImGui::IsItemHovered() ? 1.f : 0.f);
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(a, b, LerpCol(IM_COL32(52, 50, 70, 255), kAccent, t), sz.y * 0.5f);
+    if (hv > 0.01f) dl->AddRect(a, b, IM_COL32(255, 255, 255, (int)(40 * hv)), sz.y * 0.5f);
+    const float kr = sz.y * 0.5f - 3.f;
+    dl->AddCircleFilled(ImVec2(a.x + 3.f + kr + (sz.x - 6.f - kr * 2.f) * t, (a.y + b.y) * 0.5f), kr, IM_COL32_WHITE, 20);
+    return pressed;
+}
+
+// Pastille d'information (texte court sur fond translucide).
+static float Chip(ImDrawList* dl, ImVec2 p, const char* txt, ImU32 dot, ImU32 bg = IM_COL32(255, 255, 255, 14)) {
+    const ImVec2 ts = Measure(g_fSemi, txt);
+    const float h = ts.y + 10.f, dotW = dot ? 14.f : 0.f;
+    const float w = ts.x + 22.f + dotW;
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), bg, h * 0.5f);
+    dl->AddRect(p, ImVec2(p.x + w, p.y + h), IM_COL32(255, 255, 255, 18), h * 0.5f);
+    if (dot) dl->AddCircleFilled(ImVec2(p.x + 15.f, p.y + h * 0.5f), 3.5f, dot, 12);
+    Text(dl, g_fSemi, ImVec2(p.x + 11.f + dotW, p.y + 5.f), IM_COL32(225, 223, 240, 255), txt);
+    return w;
+}
+
+// Libelle de section : petites majuscules espacees.
+static void Label(ImDrawList* dl, ImVec2 p, const char* t, ImU32 col = kTextFaint) { Text(dl, g_fSmall, p, col, t); }
 
 // --- Etat de l'application -------------------------------------------------------
 struct App {
@@ -273,7 +386,7 @@ struct App {
     std::atomic<bool> busy{ false };
     std::thread worker;        // thread du lancement en cours (injection)
     bool  wantRefresh = false; // demande de rechargement (traitee apres le rendu)
-    int   tab = 0;             // onglet actif : 0 = Nouveautes, 1 = Parametres, 2 = Journal
+    int   tab = 0;             // onglet actif : 0 = Accueil, 1 = Nouveautes, 2 = Parametres, 3 = Journal
     bool  autoScroll = true;   // journal : defilement automatique vers le bas
 
     std::thread fetchThread;                     // recuperation des versions en ligne (tache de fond)
@@ -343,31 +456,7 @@ static std::string Narrow(const std::wstring& w) {
     return s;
 }
 
-// Onglet de la barre laterale, anime : fond qui apparait et barre d'accent qui grandit.
-static bool SidebarTab(const char* label, bool selected) {
-    const ImVec2 sz(ImGui::GetContentRegionAvail().x, 38.f);
-    const bool pressed = ImGui::InvisibleButton(label, sz);
-    const bool hov = ImGui::IsItemHovered();
-    const ImGuiID iid = ImGui::GetItemID();
-    const float hv = Anim(iid, hov ? 1.f : 0.f);
-    const float sv = Anim(iid + 1u, selected ? 1.f : 0.f, 16.f);
-    const ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const int bgA = (int)(sv * 40 + hv * 16);
-    if (bgA > 0) dl->AddRectFilled(rmin, rmax, IM_COL32(150, 120, 230, bgA), 8.f);
-    const float barH = (sz.y - 16.f) * sv;                        // barre d'accent qui grandit
-    if (barH > 0.5f) {
-        const float cy = rmin.y + sz.y * 0.5f;
-        dl->AddRectFilled(ImVec2(rmin.x, cy - barH * 0.5f), ImVec2(rmin.x + 3.f, cy + barH * 0.5f), kAccent, 2.f);
-    }
-    const float slide = 2.f * hv + 3.f * sv;                      // le texte glisse legerement
-    ImVec4 tc(0.72f + 0.24f * sv, 0.72f + 0.23f * sv, 0.80f + 0.20f * sv, 1.f);
-    const ImVec2 ts = ImGui::CalcTextSize(label);
-    dl->AddText(ImVec2(rmin.x + 12.f + slide, rmin.y + (sz.y - ts.y) * 0.5f), ImGui::ColorConvertFloat4ToU32(tc), label);
-    return pressed;
-}
-
-// Pastille "connexion rapide" compacte (logo seul, nom en infobulle). Renvoie true au clic.
+// Pastille serveur (logo seul, nom en infobulle). Renvoie true au clic.
 static bool ServerTile(const Launcher::ServerShortcut& sv, float tile) {
     const LogoTex& logo = GetLogo(sv.logoPath);
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -375,12 +464,11 @@ static bool ServerTile(const Launcher::ServerShortcut& sv, float tile) {
     const bool clicked = ImGui::InvisibleButton("##logo", ImVec2(tile, tile));
     const bool hov = ImGui::IsItemHovered();
     const float hv = Anim(ImGui::GetItemID(), hov ? 1.f : 0.f);
-    const float grow = 2.f * hv;                                   // leger soulevement au survol
-    const ImVec2 q(p.x - grow, p.y - grow), pmax(p.x + tile + grow, p.y + tile + grow);
-    const float r = 9.f;
-    if (hv > 0.01f)
-        dl->AddRectFilled(ImVec2(q.x - 2, q.y + 2), ImVec2(pmax.x + 2, pmax.y + 3), IM_COL32(143, 99, 235, (int)(45 * hv)), r + 2);
-    dl->AddRectFilled(q, pmax, LerpCol(IM_COL32(40, 35, 66, 255), IM_COL32(64, 55, 100, 255), hv), r);
+    const float lift = 2.f * hv;                                   // leger soulevement au survol
+    const ImVec2 q(p.x, p.y - lift), pmax(p.x + tile, p.y + tile - lift);
+    const float r = 10.f;
+    if (hv > 0.01f) Glow(dl, ImVec2((q.x + pmax.x) * 0.5f, (q.y + pmax.y) * 0.5f), tile * 0.9f, WithAlpha(kAccent, 0.35f * hv));
+    dl->AddRectFilled(q, pmax, LerpCol(IM_COL32(36, 33, 54, 255), IM_COL32(58, 50, 92, 255), hv), r);
     if (logo.srv) {
         // "Cover" : remplit la pastille carree sans deformer le logo (recadrage centre).
         ImVec2 uv0(0, 0), uv1(1, 1);
@@ -391,30 +479,350 @@ static bool ServerTile(const Launcher::ServerShortcut& sv, float tile) {
         }
         dl->AddImageRounded((ImTextureID)logo.srv, q, pmax, uv0, uv1, IM_COL32_WHITE, r);
     } else {
-        dl->AddRect(q, pmax, kAccent, r, 0, 1.4f);
-        const float cxp = (q.x + pmax.x) * 0.5f, cyp = (q.y + pmax.y) * 0.5f;
-        const float uw = tile * 0.52f, uh = tile * 0.17f, ug = tile * 0.08f;
-        for (int k = 0; k < 2; ++k) {
-            const float y0 = cyp - uh - ug * 0.5f + k * (uh + ug);
-            dl->AddRectFilled(ImVec2(cxp - uw * 0.5f, y0), ImVec2(cxp + uw * 0.5f, y0 + uh), IM_COL32(150, 140, 200, 255), 2.f);
-            dl->AddCircleFilled(ImVec2(cxp - uw * 0.5f + 4.f, y0 + uh * 0.5f), 1.6f, kAccent, 8);
-        }
+        // Pas de logo : initiale du serveur.
+        std::string n = Narrow(sv.name); if (n.empty()) n = "?";
+        const std::string ini = n.substr(0, 1);
+        const ImVec2 ts = Measure(g_fTitle, ini.c_str());
+        Text(dl, g_fTitle, ImVec2((q.x + pmax.x - ts.x) * 0.5f, (q.y + pmax.y - ts.y) * 0.5f), kAccentHi, ini.c_str());
     }
-    if (hv > 0.01f) dl->AddRect(q, pmax, IM_COL32(255, 255, 255, (int)(90 * hv)), r, 0, 1.4f);
-    if (hov) ImGui::SetTooltip("%s\n%s:%d", Narrow(sv.name).c_str(), Narrow(sv.address).c_str(), sv.port);
+    dl->AddRect(q, pmax, IM_COL32(255, 255, 255, (int)(18 + 110 * hv)), r, 0, 1.3f);
+    if (hov) {
+        ImGui::BeginTooltip();
+        ImGui::PushFont(F(g_fSemi)); ImGui::TextUnformatted(Narrow(sv.name).c_str()); ImGui::PopFont();
+        ImGui::TextDisabled("%s:%d  \xE2\x80\xA2  clic pour rejoindre", Narrow(sv.address).c_str(), sv.port);
+        ImGui::EndTooltip();
+    }
     return clicked;
 }
 
+// --- Barre de titre (fenetre sans bordure) ----------------------------------------
+static void TitleBar(App& app, ImDrawList* dl, ImVec2 o, float W) {
+    const float H = g_titleH;
+    dl->AddRectFilled(o, ImVec2(o.x + W, o.y + H), kBar);
+    dl->AddLine(ImVec2(o.x, o.y + H - 0.5f), ImVec2(o.x + W, o.y + H - 0.5f), kLine);
+
+    // Logo + nom
+    DrawNexusMark(dl, ImVec2(o.x + 34.f, o.y + H * 0.5f), 14.f);
+    const ImVec2 ns = Measure(g_fTitle, "Nexus");
+    Text(dl, g_fTitle, ImVec2(o.x + 56.f, o.y + (H - ns.y) * 0.5f - 1.f), kText, "Nexus");
+
+    // Onglets (soulignement anime qui glisse d'un onglet a l'autre)
+    static const char* kTabs[] = { "Accueil", "Nouveautés", "Paramètres", "Journal" };
+    float x = o.x + 56.f + ns.x + 40.f;
+    float selX = 0.f, selW = 0.f;
+    for (int i = 0; i < 4; ++i) {
+        const ImVec2 ts = Measure(g_fSemi, kTabs[i]);
+        const float w = ts.x + 28.f;
+        ImGui::SetCursorScreenPos(ImVec2(x, o.y + 8.f));
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("##tab", ImVec2(w, H - 16.f))) app.tab = i;
+        NoDrag();
+        const float hv = Anim(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.f : 0.f);
+        ImGui::PopID();
+        const bool sel = app.tab == i;
+        if (hv > 0.01f && !sel) dl->AddRectFilled(ImVec2(x, o.y + 10.f), ImVec2(x + w, o.y + H - 10.f), IM_COL32(255, 255, 255, (int)(10 * hv)), 8.f);
+        const ImU32 tc = sel ? kText : LerpCol(kTextDim, kText, hv * 0.6f);
+        Text(dl, g_fSemi, ImVec2(x + 14.f, o.y + (H - ts.y) * 0.5f), tc, kTabs[i]);
+        if (sel) { selX = x + 14.f; selW = ts.x; }
+        x += w + 2.f;
+    }
+    const float ux = Anim(ImGui::GetID("##ulx"), selX, 18.f), uw = Anim(ImGui::GetID("##ulw"), selW, 18.f);
+    GradientRect(dl, ImVec2(ux, o.y + H - 3.f), ImVec2(ux + uw, o.y + H - 1.f), 1.f, kAccentHi, kPink,
+                 ImVec2(ux, 0), ImVec2(ux + uw, 0));
+
+    // Boutons de fenetre : reduire / fermer
+    const float bw = 46.f;
+    for (int k = 0; k < 2; ++k) {
+        const ImVec2 a(o.x + W - bw * (2 - k), o.y), b(a.x + bw, o.y + H - 1.f);
+        ImGui::SetCursorScreenPos(a);
+        ImGui::PushID(100 + k);
+        const bool click = ImGui::InvisibleButton("##wbtn", ImVec2(bw, H - 1.f));
+        NoDrag();
+        const float hv = Anim(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.f : 0.f, 20.f);
+        ImGui::PopID();
+        const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+        if (k == 0) {
+            if (hv > 0.01f) dl->AddRectFilled(a, b, IM_COL32(255, 255, 255, (int)(16 * hv)));
+            dl->AddLine(ImVec2(c.x - 5.5f, c.y), ImVec2(c.x + 5.5f, c.y), LerpCol(kTextDim, kText, hv), 1.2f);
+            if (click) ShowWindow(app.hwnd, SW_MINIMIZE);
+        } else {
+            if (hv > 0.01f) dl->AddRectFilled(a, b, IM_COL32(232, 17, 35, (int)(230 * hv)));
+            const ImU32 xc = LerpCol(kTextDim, IM_COL32_WHITE, hv);
+            dl->AddLine(ImVec2(c.x - 5, c.y - 5), ImVec2(c.x + 5, c.y + 5), xc, 1.2f);
+            dl->AddLine(ImVec2(c.x + 5, c.y - 5), ImVec2(c.x - 5, c.y + 5), xc, 1.2f);
+            if (click) PostMessageW(app.hwnd, WM_CLOSE, 0, 0);
+        }
+    }
+}
+
+// --- Contenu des onglets ------------------------------------------------------------
+static void BulletNotes(ImDrawList* dl, const std::vector<std::wstring>& notes, size_t maxN) {
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12, 7));
+    for (size_t k = 0; k < notes.size() && k < maxN; ++k) {
+        const ImVec2 bp = ImGui::GetCursorScreenPos();
+        dl->AddCircleFilled(ImVec2(bp.x + 4.f, bp.y + ImGui::GetTextLineHeight() * 0.5f + 1.f), 2.6f, kAccentHi, 12);
+        ImGui::Indent(16.f);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.80f, 0.79f, 0.88f, 1.f));
+        ImGui::TextWrapped("%s", Narrow(notes[k]).c_str());
+        ImGui::PopStyleColor();
+        ImGui::Unindent(16.f);
+    }
+    ImGui::PopStyleVar();
+}
+
+static float VersionPill(ImDrawList* dl, ImVec2 p, const std::string& ver) {
+    const ImVec2 ts = Measure(g_fSemi, ver.c_str());
+    const ImVec2 b(p.x + ts.x + 20.f, p.y + ts.y + 8.f);
+    GradientRect(dl, p, b, 7.f, IM_COL32(139, 92, 246, 70), IM_COL32(236, 72, 153, 50), p, b);
+    dl->AddRect(p, b, IM_COL32(167, 139, 250, 90), 7.f);
+    Text(dl, g_fSemi, ImVec2(p.x + 10.f, p.y + 4.f), IM_COL32(225, 215, 255, 255), ver.c_str());
+    return b.x - p.x;
+}
+
+static void PageTitle(const char* t, const char* sub) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    Text(dl, g_fTitle, p, kText, t);
+    const float th = F(g_fTitle)->FontSize;
+    if (sub) Text(dl, g_fBody, ImVec2(p.x, p.y + th + 4.f), kTextDim, sub);
+    ImGui::Dummy(ImVec2(0, th + (sub ? F(g_fBody)->FontSize + 18.f : 12.f)));
+}
+
+static void HomePage(App& app, const std::string& mcLabel) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float W = ImGui::GetContentRegionAvail().x;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float H = 224.f;
+    const ImVec2 q(p.x + W, p.y + H);
+
+    // Banniere : degrade profond + halos + grand logo en filigrane
+    Shadow(dl, p, q, 18.f);
+    GradientRect(dl, p, q, 18.f, IM_COL32(46, 26, 98, 255), IM_COL32(16, 13, 30, 255), ImVec2(p.x + W, p.y), ImVec2(p.x, q.y));
+    dl->PushClipRect(p, q, true);
+    Glow(dl, ImVec2(q.x - 120.f, p.y + 40.f), 260.f, IM_COL32(139, 92, 246, 120));
+    Glow(dl, ImVec2(q.x - 40.f, q.y + 10.f), 200.f, IM_COL32(236, 72, 153, 70));
+    for (int i = 0; i < 9; ++i) {   // fines diagonales decoratives
+        const float x0 = q.x - 380.f + i * 38.f;
+        dl->AddLine(ImVec2(x0, q.y), ImVec2(x0 + 160.f, p.y), IM_COL32(255, 255, 255, 7), 1.f);
+    }
+    DrawNexusMark(dl, ImVec2(q.x - 130.f, p.y + H * 0.5f), 78.f, 0.9f);
+    dl->PopClipRect();
+    dl->AddRect(p, q, IM_COL32(255, 255, 255, 22), 18.f);
+
+    const float lx = p.x + 34.f;
+    Label(dl, ImVec2(lx, p.y + 32.f), "CLIENT MINECRAFT BEDROCK", IM_COL32(196, 181, 253, 255));
+    Text(dl, g_fHero, ImVec2(lx - 2.f, p.y + 52.f), IM_COL32_WHITE, "Nexus");
+    const float hy = p.y + 52.f + F(g_fHero)->FontSize + 4.f;
+    Text(dl, g_fBody, ImVec2(lx, hy), IM_COL32(205, 200, 228, 255), "Plus de FPS, des modules utiles et un menu propre, en un clic.");
+    float cx = lx;
+    const float cy = q.y - 46.f;
+    cx += Chip(dl, ImVec2(cx, cy), ("Launcher v" + Narrow(NEXUS_VERSION_W)).c_str(), 0, IM_COL32(0, 0, 0, 60)) + 8.f;
+    if (!app.installedVer.empty()) cx += Chip(dl, ImVec2(cx, cy), ("Minecraft " + Narrow(app.installedVer)).c_str(), kGood, IM_COL32(0, 0, 0, 60)) + 8.f;
+    else if (!mcLabel.empty())     cx += Chip(dl, ImVec2(cx, cy), mcLabel.c_str(), 0, IM_COL32(0, 0, 0, 60)) + 8.f;
+    if (!app.clientVersions.empty()) {
+        std::string cv = "Nexus compatible ";
+        for (size_t i = 0; i < app.clientVersions.size(); ++i) cv += (i ? ", " : "") + Narrow(app.clientVersions[i]);
+        Chip(dl, ImVec2(cx, cy), cv.c_str(), kAccentHi, IM_COL32(0, 0, 0, 60));
+    }
+    ImGui::Dummy(ImVec2(W, H + 22.f));
+
+    // Derniere mise a jour
+    const ImVec2 lp = ImGui::GetCursorScreenPos();
+    Label(dl, lp, "DERNIÈRE MISE À JOUR");
+    if (!app.changelog.empty()) {
+        const char* more = "Tout voir";
+        const ImVec2 ms = Measure(g_fSemi, more);
+        ImGui::SetCursorScreenPos(ImVec2(lp.x + W - ms.x - 18.f, lp.y - 2.f));
+        if (ImGui::InvisibleButton("##more", ImVec2(ms.x + 18.f, ms.y + 4.f))) app.tab = 1;
+        const float hv = Anim(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.f : 0.f);
+        const ImU32 mc = LerpCol(kAccentHi, kText, hv);
+        Text(dl, g_fSemi, ImVec2(lp.x + W - ms.x - 18.f, lp.y - 2.f), mc, more);
+        Chevron(dl, ImVec2(lp.x + W - 6.f + 2.f * hv, lp.y + ms.y * 0.5f), 4.f, mc, false);
+    }
+    ImGui::SetCursorScreenPos(ImVec2(lp.x, lp.y + F(g_fSmall)->FontSize + 10.f));
+
+    const ImVec2 cp = ImGui::GetCursorScreenPos();
+    const float ch = ImGui::GetContentRegionAvail().y;
+    dl->AddRectFilled(cp, ImVec2(cp.x + W, cp.y + ch), kCard, 14.f);
+    dl->AddRect(cp, ImVec2(cp.x + W, cp.y + ch), kLine, 14.f);
+    ImGui::SetCursorScreenPos(ImVec2(cp.x + 22.f, cp.y + 18.f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::BeginChild("##latest", ImVec2(W - 34.f, ch - 30.f), ImGuiChildFlags_None);
+    {
+        ImDrawList* d2 = ImGui::GetWindowDrawList();
+        if (app.changelog.empty()) {
+            ImGui::TextDisabled("Aucune note de version pour l'instant.");
+        } else {
+            const auto& e = app.changelog.front();
+            const ImVec2 hp = ImGui::GetCursorScreenPos();
+            const float pw = VersionPill(d2, hp, "v" + Narrow(e.version));
+            if (!e.date.empty()) Text(d2, g_fBody, ImVec2(hp.x + pw + 12.f, hp.y + 4.f), kTextDim, Narrow(e.date).c_str());
+            ImGui::Dummy(ImVec2(0, F(g_fSemi)->FontSize + 18.f));
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + W - 70.f);
+            BulletNotes(d2, e.notes, 99);
+            ImGui::PopTextWrapPos();
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+}
+
+static void NewsPage(App& app) {
+    PageTitle("Nouveautés", "Tout ce qui a changé, version par version.");
+    ImGui::BeginChild("##news", ImVec2(0, 0), ImGuiChildFlags_None);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (app.changelog.empty()) ImGui::TextDisabled("Aucune note de version (CHANGELOG.md introuvable).");
+    const float W = ImGui::GetContentRegionAvail().x - 12.f;
+    for (size_t i = 0; i < app.changelog.size(); ++i) {
+        const auto& e = app.changelog[i];
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        // Fil chronologique a gauche
+        const float rx = p.x + 8.f;
+        dl->AddCircleFilled(ImVec2(rx, p.y + 14.f), i == 0 ? 6.f : 4.5f, i == 0 ? kAccent : IM_COL32(80, 76, 108, 255), 16);
+        if (i == 0) dl->AddCircle(ImVec2(rx, p.y + 14.f), 10.f, WithAlpha(kAccent, 0.35f), 20, 2.f);
+
+        dl->ChannelsSplit(2);
+        dl->ChannelsSetCurrent(1);
+        ImGui::SetCursorScreenPos(ImVec2(p.x + 32.f + 20.f, p.y + 16.f));
+        ImGui::BeginGroup();
+        const ImVec2 hp = ImGui::GetCursorScreenPos();
+        const float pw = VersionPill(dl, hp, "v" + Narrow(e.version));
+        if (!e.date.empty()) Text(dl, g_fBody, ImVec2(hp.x + pw + 12.f, hp.y + 4.f), kTextDim, Narrow(e.date).c_str());
+        if (i == 0) Chip(dl, ImVec2(hp.x + W - 32.f - 40.f - Measure(g_fSemi, "Actuelle").x - 22.f, hp.y), "Actuelle", kGood);
+        ImGui::Dummy(ImVec2(0, F(g_fSemi)->FontSize + 16.f));
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + W - 32.f - 40.f);
+        BulletNotes(dl, e.notes, 999);
+        ImGui::PopTextWrapPos();
+        ImGui::EndGroup();
+        const float bottom = ImGui::GetItemRectMax().y + 14.f;
+        dl->ChannelsSetCurrent(0);
+        const ImVec2 ca(p.x + 32.f, p.y), cb(p.x + W, bottom);
+        dl->AddRectFilled(ca, cb, i == 0 ? kCardHi : kCard, 14.f);
+        dl->AddRect(ca, cb, i == 0 ? IM_COL32(167, 139, 250, 50) : kLine, 14.f);
+        dl->ChannelsMerge();
+        if (i + 1 < app.changelog.size())
+            dl->AddLine(ImVec2(rx, p.y + 24.f), ImVec2(rx, bottom + 18.f), IM_COL32(255, 255, 255, 16), 2.f);
+        ImGui::SetCursorScreenPos(ImVec2(p.x, bottom + 14.f));
+        ImGui::Dummy(ImVec2(0, 0));
+    }
+    ImGui::Dummy(ImVec2(0, 8));
+    ImGui::EndChild();
+}
+
+static void SettingRow(const char* id, const char* title, const char* desc, bool* v, bool& changed) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float W = ImGui::GetContentRegionAvail().x;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float h = 72.f;
+    dl->AddRectFilled(p, ImVec2(p.x + W, p.y + h), kCard, 12.f);
+    dl->AddRect(p, ImVec2(p.x + W, p.y + h), kLine, 12.f);
+    Text(dl, g_fSemi, ImVec2(p.x + 20.f, p.y + 15.f), kText, title);
+    Text(dl, g_fBody, ImVec2(p.x + 20.f, p.y + 15.f + F(g_fSemi)->FontSize + 4.f), kTextDim, desc);
+    ImGui::SetCursorScreenPos(ImVec2(p.x + W - 64.f, p.y + (h - 24.f) * 0.5f));
+    if (Toggle(id, v)) changed = true;
+    ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h + 10.f));
+    ImGui::Dummy(ImVec2(0, 0));
+}
+
+static void SettingsPage(App& app) {
+    PageTitle("Paramètres", "Réglages du launcher, enregistrés automatiquement.");
+    ImGui::BeginChild("##settings", ImVec2(0, 0), ImGuiChildFlags_None);
+    bool ch = false;
+    SettingRow("##hide",   "Cacher le launcher pendant le jeu", "Il revient tout seul quand tu fermes Minecraft.", &app.cfg.hideWhilePlaying, ch);
+    SettingRow("##inject", "Lancer avec Nexus", "Injecte le client quand il est compatible avec la version choisie.", &app.cfg.autoInject, ch);
+    SettingRow("##center", "Centrer la fenêtre au démarrage", "Ouvre le launcher au milieu de l'écran.", &app.cfg.centerOnStart, ch);
+    if (ch) Launcher::SaveLauncherSettings(app.cfg);
+
+    ImGui::Dummy(ImVec2(0, 8));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float W = ImGui::GetContentRegionAvail().x;
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    Label(dl, p, "À PROPOS");
+    p.y += F(g_fSmall)->FontSize + 10.f;
+    const float lh = F(g_fBody)->FontSize + 8.f, h = 20.f + lh * 4.f + 12.f;
+    dl->AddRectFilled(p, ImVec2(p.x + W, p.y + h), kCard, 12.f);
+    dl->AddRect(p, ImVec2(p.x + W, p.y + h), kLine, 12.f);
+    const char* keys[] = { "Version", "Créé par", "Signatures", "Versions de Minecraft" };
+    const std::string vals[] = { "Launcher v" + Narrow(NEXUS_VERSION_W), Credits::kCreatedBy, Credits::kSignaturesBy, Credits::kVersionsBy };
+    for (int i = 0; i < 4; ++i) {
+        const float y = p.y + 16.f + lh * i;
+        Text(dl, g_fBody, ImVec2(p.x + 20.f, y), kTextDim, keys[i]);
+        const ImVec2 vs = Measure(g_fSemi, vals[i].c_str());
+        Text(dl, g_fSemi, ImVec2(p.x + W - 20.f - vs.x, y), kText, vals[i].c_str());
+    }
+    ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h + 12.f));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(kTextFaint));
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + W);
+    ImGui::TextWrapped("Les serveurs mis en avant et les versions de Minecraft prises en charge par le client sont définis par le développeur et récupérés automatiquement au lancement.");
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+    ImGui::EndChild();
+}
+
+static void LogPage(App& app) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float W = ImGui::GetContentRegionAvail().x;
+    const ImVec2 tp = ImGui::GetCursorScreenPos();
+    PageTitle("Journal", "Ce que fait le launcher, étape par étape.");
+    const auto logLines = app.log.Snapshot();
+
+    // Barre d'outils a droite du titre
+    const ImVec2 bs(92.f, 34.f);
+    ImGui::SetCursorScreenPos(ImVec2(tp.x + W - bs.x * 2.f - 8.f, tp.y + 4.f));
+    if (GhostButton("Copier##log", bs)) {
+        std::string all; for (const auto& ln : logLines) { all += Narrow(ln.text); all += "\n"; }
+        ImGui::SetClipboardText(all.c_str());
+    }
+    ImGui::SameLine(0, 8);
+    if (GhostButton("Effacer##log", bs)) app.log.Clear();
+    const float ty = tp.y + 4.f + (bs.y - 24.f) * 0.5f;
+    const ImVec2 als = Measure(g_fBody, "Défilement auto");
+    const float tx = tp.x + W - bs.x * 2.f - 8.f - 24.f - 44.f;
+    Text(dl, g_fBody, ImVec2(tx - als.x - 10.f, tp.y + 4.f + (bs.y - als.y) * 0.5f), kTextDim, "Défilement auto");
+    ImGui::SetCursorScreenPos(ImVec2(tx, ty));
+    Toggle("##autoscroll", &app.autoScroll);
+    ImGui::SetCursorScreenPos(ImVec2(tp.x, tp.y + F(g_fTitle)->FontSize + F(g_fBody)->FontSize + 22.f));
+
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float h = ImGui::GetContentRegionAvail().y;
+    dl->AddRectFilled(p, ImVec2(p.x + W, p.y + h), IM_COL32(8, 8, 13, 255), 12.f);
+    dl->AddRect(p, ImVec2(p.x + W, p.y + h), kLine, 12.f);
+    ImGui::SetCursorScreenPos(ImVec2(p.x + 16.f, p.y + 12.f));
+    ImGui::BeginChild("##log", ImVec2(W - 24.f, h - 24.f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+    ImDrawList* d2 = ImGui::GetWindowDrawList();
+    if (logLines.empty()) ImGui::TextDisabled("Rien pour l'instant.");
+    for (const auto& ln : logLines) {
+        ImU32 col = IM_COL32(200, 199, 218, 255), mark = IM_COL32(110, 106, 140, 255);
+        switch (ln.level) {
+            case Launcher::Log::Level::Good:  col = IM_COL32(160, 236, 180, 255); mark = kGood; break;
+            case Launcher::Log::Level::Warn:  col = IM_COL32(250, 210, 120, 255); mark = kWarn; break;
+            case Launcher::Log::Level::Error: col = IM_COL32(252, 140, 140, 255); mark = IM_COL32(248, 113, 113, 255); break;
+            default: break;
+        }
+        const ImVec2 lp = ImGui::GetCursorScreenPos();
+        d2->AddRectFilled(ImVec2(lp.x, lp.y + 3.f), ImVec2(lp.x + 3.f, lp.y + ImGui::GetTextLineHeight() - 1.f), mark, 1.5f);
+        ImGui::Indent(14.f);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(col));
+        ImGui::TextWrapped("%s", Narrow(ln.text).c_str());
+        ImGui::PopStyleColor();
+        ImGui::Unindent(14.f);
+    }
+    if (app.autoScroll && ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 2.f) ImGui::SetScrollHereY(1.f);
+    ImGui::EndChild();
+}
+
+// --- Interface complete -------------------------------------------------------------
 static void DrawUi(App& app) {
     ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(
-        vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), kBgTop, kBgTop, kBgBot, kBgBot);
-    ImGui::SetNextWindowPos(vp->WorkPos);
-    ImGui::SetNextWindowSize(vp->WorkSize);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
+    g_noDrag.clear();
+    ImGui::SetNextWindowPos(vp->Pos);
+    ImGui::SetNextWindowSize(vp->Size);
     ImGui::Begin("##nexus", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                 ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings);
-    ImGui::PopStyleColor();
+                 ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings |
+                 ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PushFont(F(g_fBody));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 o = vp->Pos, S = vp->Size;
 
     const bool busy = app.busy.load();
     const Launcher::McVersion* selMc = app.mcVersions.empty() ? nullptr : &app.mcVersions[app.mcIndex];
@@ -433,216 +841,180 @@ static void DrawUi(App& app) {
         app.worker = std::thread([&app, req] { Launcher::RunFlow(req, app.log, app.busy, app.dlOk); });
     };
 
-    // ===================== Barre laterale =====================
-    const float sideW = 288.f;
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 18));
-    ImGui::BeginChild("##sidebar", ImVec2(sideW, 0), ImGuiChildFlags_Border,
+    // Libelle de la version choisie
+    std::string vlabel;
+    if (!selMc) vlabel = "Aucune version";
+    else if (selMc->active) {
+        std::string vnum = !selMc->packageVersion.empty() ? Narrow(selMc->packageVersion)
+                         : !selMc->version.empty()        ? Narrow(selMc->version)
+                                                          : Narrow(app.installedVer);
+        vlabel = vnum.empty() ? "Version installée" : vnum + " (installée)";
+    } else vlabel = Narrow(selMc->label);
+
+    // Fond : degrade vertical tres sombre + halo violet discret en haut a droite
+    dl->AddRectFilledMultiColor(o, ImVec2(o.x + S.x, o.y + S.y), IM_COL32(14, 13, 22, 255), IM_COL32(14, 13, 22, 255), kBg, kBg);
+    Glow(dl, ImVec2(o.x + S.x * 0.85f, o.y + g_titleH), S.x * 0.45f, IM_COL32(139, 92, 246, 18));
+
+    TitleBar(app, dl, o, S.x);
+
+    // ===================== Contenu de l'onglet =====================
+    const float dockH = 96.f, padX = 32.f;
+    ImGui::SetCursorScreenPos(ImVec2(o.x + padX, o.y + g_titleH + 26.f));
+    ImGui::BeginChild("##content", ImVec2(S.x - padX * 2.f, S.y - g_titleH - dockH - 26.f - 22.f), ImGuiChildFlags_None,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    {
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        // Logo + nom + version
-        const ImVec2 p = ImGui::GetCursorScreenPos();
-        const ImVec2 bc(p.x + 18.f, p.y + 17.f);
-        const float r = 18.f;
-        DrawNexusMark(dl, bc, r);
-        ImGui::SetCursorScreenPos(ImVec2(p.x + 42.f, p.y - 2.f));
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.96f, 0.95f, 1.f, 1.f));
-        ImGui::SetWindowFontScale(1.35f); ImGui::TextUnformatted("Nexus"); ImGui::SetWindowFontScale(1.f);
-        ImGui::PopStyleColor();
-        ImGui::SetCursorScreenPos(ImVec2(p.x + 43.f, p.y + 19.f));
-        ImGui::TextDisabled("Launcher v%s", Narrow(NEXUS_VERSION_W).c_str());
-        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + 44.f));
-
-        ImGui::Dummy(ImVec2(0, 8));
-        if (SidebarTab("Nouveautés", app.tab == 0)) app.tab = 0;
-        if (SidebarTab("Paramètres", app.tab == 1)) app.tab = 1;
-        if (SidebarTab("Journal",    app.tab == 2)) app.tab = 2;
-
-        // ---- Bas : statut client + version + bouton lancer + fleche version ----
-        const float bottomH = 126.f;
-        if (ImGui::GetWindowHeight() - bottomH > ImGui::GetCursorPosY())
-            ImGui::SetCursorPosY(ImGui::GetWindowHeight() - bottomH);
-
-        {   // statut client
-            const ImU32 dot = needInstall ? IM_COL32(120, 170, 240, 255) : willInject ? IM_COL32(90, 210, 120, 255) : IM_COL32(240, 185, 80, 255);
-            const ImVec4 col = needInstall ? ImVec4(0.55f, 0.72f, 0.96f, 1.f) : willInject ? ImVec4(0.60f, 0.88f, 0.62f, 1.f) : ImVec4(0.96f, 0.76f, 0.36f, 1.f);
-            std::string txt = needInstall ? "Version a installer"
-                            : willInject  ? (client ? Narrow(client->name) : "Client actuel")
-                                          : "Minecraft seul";
-            if (txt.size() > 30) txt = txt.substr(0, 29) + "\xE2\x80\xA6";
-            const ImVec2 cp = ImGui::GetCursorScreenPos();
-            dl->AddCircleFilled(ImVec2(cp.x + 5.f, cp.y + ImGui::GetTextLineHeight() * 0.5f), 5.f, dot, 16);
-            ImGui::SetCursorScreenPos(ImVec2(cp.x + 16.f, cp.y));
-            ImGui::PushStyleColor(ImGuiCol_Text, col); ImGui::TextUnformatted(txt.c_str()); ImGui::PopStyleColor();
-        }
-        {   // version courante
-            std::string vlabel;
-            if (!selMc) vlabel = "(aucune version)";
-            else if (selMc->active) {
-                std::string vnum = !selMc->packageVersion.empty() ? Narrow(selMc->packageVersion)
-                                 : !selMc->version.empty()        ? Narrow(selMc->version)
-                                                                  : Narrow(app.installedVer);
-                vlabel = vnum.empty() ? "Version active" : "Version active (" + vnum + ")";
-            } else vlabel = Narrow(selMc->label);
-            if (vlabel.size() > 34) vlabel = vlabel.substr(0, 33) + "\xE2\x80\xA6";
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.60f, 0.60f, 0.70f, 1.f));
-            ImGui::TextUnformatted(vlabel.c_str());
-            ImGui::PopStyleColor();
-        }
-        ImGui::Dummy(ImVec2(0, 4));
-
-        std::string busyLabel;
-        if (busy) { busyLabel = Narrow(app.log.Status()); if (busyLabel.empty()) busyLabel = "Opération\xE2\x80\xA6"; if (busyLabel.size() > 22) busyLabel = busyLabel.substr(0, 21) + "\xE2\x80\xA6"; }
-        const char* btn = busy ? busyLabel.c_str() : needInstall ? "Installer et jouer" : willInject ? "Lancer avec Nexus" : "Lancer Minecraft seul";
-        const float arrowW = 34.f, lgap = 6.f;
-        const float lbw = ImGui::GetContentRegionAvail().x - arrowW - lgap;
-        if (AccentButton("##launch", btn, ImVec2(lbw, 44), !busy && selMc)) startLaunch(L"");
-        ImGui::SameLine(0, lgap);
-        if (GhostButton("\xE2\x96\xBC", ImVec2(arrowW, 44), !busy)) ImGui::OpenPopup("##verspick");
-        if (ImGui::BeginPopup("##verspick")) {
-            ImGui::TextDisabled("Version de Minecraft%s", app.fetching ? "  (chargement\xE2\x80\xA6)" : "");
-            ImGui::Separator();
-            ImGui::BeginChild("##verslist", ImVec2(320, 340), false);
-            for (int i = 0; i < (int)app.mcVersions.size(); ++i) {
-                const bool sel = (i == app.mcIndex);
-                if (ImGui::Selectable(Narrow(app.mcVersions[i].label).c_str(), sel)) { app.mcIndex = i; ImGui::CloseCurrentPopup(); }
-                if (sel) ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndChild();
-            ImGui::Separator();
-            if (ImGui::SmallButton("Actualiser la liste")) { app.wantRefresh = true; ImGui::CloseCurrentPopup(); }
-            ImGui::EndPopup();
-        }
+    switch (app.tab) {
+        case 0:  HomePage(app, vlabel); break;
+        case 1:  NewsPage(app); break;
+        case 2:  SettingsPage(app); break;
+        default: LogPage(app); break;
     }
     ImGui::EndChild();
+
+    // ===================== Dock du bas : statut, serveurs, version, JOUER =====================
+    const ImVec2 da(o.x, o.y + S.y - dockH), db(o.x + S.x, o.y + S.y);
+    dl->AddRectFilled(da, db, kBar);
+    dl->AddLine(da, ImVec2(db.x, da.y), kLine);
+    if (busy) {   // barre de progression indeterminee le long du haut du dock
+        const float t = (float)std::fmod(ImGui::GetTime() * 0.55, 1.0);
+        const float seg = S.x * 0.28f, x0 = da.x - seg + (S.x + seg) * t;
+        dl->PushClipRect(da, ImVec2(db.x, da.y + 2.f), true);
+        GradientRect(dl, ImVec2(x0, da.y), ImVec2(x0 + seg, da.y + 2.f), 0.f, WithAlpha(kAccent, 0.f), kPink, ImVec2(x0, 0), ImVec2(x0 + seg, 0));
+        dl->PopClipRect();
+    }
+    const float my = da.y + dockH * 0.5f;
+
+    // Statut (gauche)
+    {
+        const ImU32 dot = busy ? kAccentHi : needInstall ? kInfo : willInject ? kGood : kWarn;
+        std::string head = needInstall ? "Installation requise" : willInject ? "Nexus est prêt" : "Minecraft seul";
+        std::string sub  = needInstall ? "Cette version sera téléchargée"
+                         : willInject  ? (client ? Narrow(client->name) : "Client compatible")
+                                       : (app.cfg.autoInject ? "Pas de client pour cette version" : "Injection désactivée");
+        if (busy) { head = "En cours"; sub = Narrow(app.log.Status()); if (sub.empty()) sub = "Opération\xE2\x80\xA6"; }
+        const float x = da.x + padX;
+        const float lh = F(g_fSemi)->FontSize;
+        const float pulse = busy ? 0.5f + 0.5f * (float)std::sin(ImGui::GetTime() * 5.0) : 1.f;
+        Glow(dl, ImVec2(x + 5.f, my - lh * 0.5f), 12.f, WithAlpha(dot, 0.45f * pulse));
+        dl->AddCircleFilled(ImVec2(x + 5.f, my - lh * 0.5f), 4.5f, dot, 16);
+        Text(dl, g_fSemi, ImVec2(x + 18.f, my - lh - 2.f), kText, head.c_str());
+        Text(dl, g_fBody, ImVec2(x + 18.f, my + 2.f), kTextDim, Ellipsize(g_fBody, sub, 210.f).c_str());
+    }
+
+    // JOUER (droite) + choix de version
+    const float playW = 200.f, playH = 56.f, gap = 10.f;
+    const float verW = S.x * 0.22f < 196.f ? 196.f : (S.x * 0.22f > 236.f ? 236.f : S.x * 0.22f);
+    const ImVec2 pa(db.x - padX - playW, my - playH * 0.5f);
+    const ImVec2 va(pa.x - gap - verW, pa.y);
+    {
+        ImGui::SetCursorScreenPos(va);
+        ImGui::BeginDisabled(busy);
+        const bool open = ImGui::InvisibleButton("##verbtn", ImVec2(verW, playH));
+        const bool hov = ImGui::IsItemHovered();
+        ImGui::EndDisabled();
+        const float hv = busy ? 0.f : Anim(ImGui::GetItemID(), hov ? 1.f : 0.f);
+        const ImVec2 vb(va.x + verW, va.y + playH);
+        dl->AddRectFilled(va, vb, IM_COL32(255, 255, 255, (int)(9 + 10 * hv)), 12.f);
+        dl->AddRect(va, vb, IM_COL32(255, 255, 255, (int)(18 + 30 * hv)), 12.f);
+        Label(dl, ImVec2(va.x + 16.f, va.y + 9.f), app.fetching ? "VERSION  \xE2\x80\xA2  chargement\xE2\x80\xA6" : "VERSION DE MINECRAFT");
+        Text(dl, g_fSemi, ImVec2(va.x + 16.f, va.y + 9.f + F(g_fSmall)->FontSize + 3.f), busy ? kTextDim : kText,
+             Ellipsize(g_fSemi, vlabel, verW - 52.f).c_str());
+        Chevron(dl, ImVec2(vb.x - 22.f, va.y + playH * 0.5f), 5.f, LerpCol(kTextDim, kText, hv), true);
+        if (open) ImGui::OpenPopup("##verspick");
+    }
+    ImGui::SetNextWindowPos(ImVec2(va.x, va.y - 8.f), ImGuiCond_Always, ImVec2(0.f, 1.f));
+    ImGui::SetNextWindowSize(ImVec2(verW + gap + playW, 0.f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10, 10));
+    if (ImGui::BeginPopup("##verspick")) {
+        ImDrawList* pl = ImGui::GetWindowDrawList();
+        const ImVec2 hp = ImGui::GetCursorScreenPos();
+        Label(pl, ImVec2(hp.x + 6.f, hp.y + 2.f), "CHOISIR UNE VERSION");
+        ImGui::Dummy(ImVec2(0, F(g_fSmall)->FontSize + 6.f));
+        ImGui::BeginChild("##verslist", ImVec2(0, 320), ImGuiChildFlags_None);
+        for (int i = 0; i < (int)app.mcVersions.size(); ++i) {
+            const auto& v = app.mcVersions[i];
+            const bool sel = (i == app.mcIndex);
+            ImGui::PushID(i);
+            const ImVec2 rp = ImGui::GetCursorScreenPos();
+            if (ImGui::Selectable("##v", sel, 0, ImVec2(0, 34))) { app.mcIndex = i; ImGui::CloseCurrentPopup(); }
+            if (sel) ImGui::SetItemDefaultFocus();
+            ImDrawList* il = ImGui::GetWindowDrawList();
+            const ImU32 d = v.active || v.installed ? kGood : IM_COL32(110, 106, 140, 255);
+            il->AddCircleFilled(ImVec2(rp.x + 12.f, rp.y + 17.f), 3.5f, d, 12);
+            std::string name = v.active ? "Version installée" : Narrow(v.version.empty() ? v.label : v.version);
+            if (v.active && !app.installedVer.empty()) name += " (" + Narrow(app.installedVer) + ")";
+            Text(il, g_fSemi, ImVec2(rp.x + 26.f, rp.y + (34.f - F(g_fSemi)->FontSize) * 0.5f), kText, name.c_str());
+            const char* tag = (v.active || v.installed) ? "installée" : "à télécharger";
+            const ImVec2 ts = Measure(g_fBody, tag);
+            Text(il, g_fBody, ImVec2(rp.x + ImGui::GetContentRegionAvail().x - ts.x - 10.f, rp.y + (34.f - ts.y) * 0.5f),
+                 (v.active || v.installed) ? IM_COL32(134, 239, 172, 255) : kTextFaint, tag);
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+        ImGui::Dummy(ImVec2(0, 2));
+        if (GhostButton("Actualiser la liste", ImVec2(0, 34))) { app.wantRefresh = true; ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+    }
     ImGui::PopStyleVar();
 
-    // ===================== Zone principale =====================
-    ImGui::SameLine(0, 14);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22, 20));
-    ImGui::BeginChild("##main", ImVec2(0, 0), ImGuiChildFlags_Border);
-    {
-        ImDrawList* d2 = ImGui::GetWindowDrawList();
-        auto title = [&](const char* t) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.96f, 0.95f, 1.f, 1.f));
-            ImGui::SetWindowFontScale(1.2f); ImGui::TextUnformatted(t); ImGui::SetWindowFontScale(1.f);
-            ImGui::PopStyleColor();
-            ImGui::Dummy(ImVec2(0, 6));
-        };
-
-        // Connexions rapides : bande discrete (petites pastilles logo) centree, quel que soit l'onglet.
-        if (!app.servers.empty()) {
-            const float tile = 34.f, pad = 16.f;
-            const float avail = ImGui::GetContentRegionAvail().x;
-            const int   n = (int)app.servers.size();
-            int perRow = (int)((avail + pad) / (tile + pad));
-            if (perRow < 1) perRow = 1; if (perRow > n) perRow = n;
-            const float baseX = ImGui::GetCursorPosX();
-            for (int idx = 0; idx < n; ) {
-                const int cnt = (n - idx < perRow) ? (n - idx) : perRow;   // pastilles sur cette ligne
-                const float rowW = cnt * tile + (cnt - 1) * pad;
-                const float sx = baseX + (avail - rowW) * 0.5f;            // centrage horizontal
-                for (int c = 0; c < cnt; ++c, ++idx) {
-                    if (c == 0) ImGui::SetCursorPosX(sx > baseX ? sx : baseX);
-                    else        ImGui::SameLine(0, pad);
-                    ImGui::PushID(idx);
-                    if (ServerTile(app.servers[idx], tile) && !busy && selMc) startLaunch(Launcher::ConnectUri(app.servers[idx]));
-                    ImGui::PopID();
-                }
-            }
-            ImGui::Dummy(ImVec2(0, 8));
-            ImGui::Separator();
-            ImGui::Dummy(ImVec2(0, 8));
+    {   // Bouton JOUER
+        const bool enabled = !busy && selMc;
+        ImGui::SetCursorScreenPos(pa);
+        ImGui::BeginDisabled(!enabled);
+        const bool pressed = ImGui::InvisibleButton("##launch", ImVec2(playW, playH));
+        const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
+        ImGui::EndDisabled();
+        const ImGuiID iid = ImGui::GetItemID();
+        const float hv = enabled ? Anim(iid, hov ? 1.f : 0.f) : 0.f;
+        const float av = enabled ? Anim(iid + 1u, act ? 1.f : 0.f, 24.f) : 0.f;
+        const float ins = 1.5f * av;
+        const ImVec2 a(pa.x + ins, pa.y + ins), b(pa.x + playW - ins, pa.y + playH - ins);
+        if (enabled) Glow(dl, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f + 6.f), playW * 0.55f, WithAlpha(kAccent, 0.12f + 0.22f * hv));
+        if (enabled) GradientRect(dl, a, b, 12.f, LerpCol(kAccent, kAccentHi, hv * 0.5f), LerpCol(IM_COL32(192, 60, 200, 255), kPink, hv), a, b);
+        else         dl->AddRectFilled(a, b, busy ? IM_COL32(52, 40, 92, 255) : IM_COL32(48, 46, 66, 255), 12.f);
+        if (busy) {  // reflet qui defile pendant l'operation
+            const float t = (float)std::fmod(ImGui::GetTime() * 0.9, 1.4) - 0.2f;
+            const float sx = a.x + (b.x - a.x) * t;
+            dl->PushClipRect(a, b, true);
+            const ImU32 c0 = IM_COL32(167, 139, 250, 0), c1 = IM_COL32(167, 139, 250, 55);
+            GradientRect(dl, ImVec2(sx - 70.f, a.y), ImVec2(sx, b.y), 0.f, c0, c1, ImVec2(sx - 70.f, 0), ImVec2(sx, 0));
+            GradientRect(dl, ImVec2(sx, a.y), ImVec2(sx + 70.f, b.y), 0.f, c1, c0, ImVec2(sx, 0), ImVec2(sx + 70.f, 0));
+            dl->PopClipRect();
         }
+        dl->AddRect(a, b, IM_COL32(255, 255, 255, enabled ? (int)(40 + 50 * hv) : 20), 12.f, 0, 1.f);
+        const char* big = busy ? "PATIENTE\xE2\x80\xA6" : needInstall ? "INSTALLER" : "JOUER";
+        const char* subl = busy ? "opération en cours" : needInstall ? "puis jouer" : willInject ? "avec Nexus" : "Minecraft seul";
+        const ImVec2 bs = Measure(g_fTitle, big), ss = Measure(g_fBody, subl);
+        const float th = bs.y + ss.y - 4.f, ty = (a.y + b.y - th) * 0.5f;
+        const ImU32 tc = enabled ? IM_COL32_WHITE : IM_COL32(200, 198, 215, 200);
+        Text(dl, g_fTitle, ImVec2((a.x + b.x - bs.x) * 0.5f, ty - 1.f), tc, big);
+        Text(dl, g_fBody, ImVec2((a.x + b.x - ss.x) * 0.5f, ty + bs.y - 5.f), WithAlpha(tc, 0.78f), subl);
+        if (pressed && enabled) startLaunch(L"");
+    }
 
-        if (app.tab == 0) {
-            // -------- Nouveautes --------
-            title("Nouveautés");
-            if (app.changelog.empty())
-                ImGui::TextDisabled("Aucune note de version (CHANGELOG.md introuvable).");
-            for (size_t i = 0; i < app.changelog.size(); ++i) {
-                const auto& e = app.changelog[i];
-                if (i) ImGui::Dummy(ImVec2(0, 10));
-                const std::string ver = Narrow(e.version);
-                const ImVec2 tp = ImGui::GetCursorScreenPos();
-                const ImVec2 ts = ImGui::CalcTextSize(ver.c_str());
-                const ImVec2 pad(10, 4);
-                d2->AddRectFilled(tp, ImVec2(tp.x + ts.x + pad.x * 2, tp.y + ts.y + pad.y * 2), IM_COL32(143, 99, 235, 45), 6.f);
-                d2->AddText(ImVec2(tp.x + pad.x, tp.y + pad.y), IM_COL32(200, 180, 255, 255), ver.c_str());
-                ImGui::Dummy(ImVec2(ts.x + pad.x * 2, ts.y + pad.y * 2));
-                if (!e.date.empty()) { ImGui::SameLine(0, 10); ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", Narrow(e.date).c_str()); }
-                ImGui::Dummy(ImVec2(0, 4));
-                for (const auto& n : e.notes) {
-                    const ImVec2 bp = ImGui::GetCursorScreenPos();
-                    d2->AddCircleFilled(ImVec2(bp.x + 4, bp.y + ImGui::GetTextLineHeight() * 0.5f), 2.5f, kAccent, 12);
-                    ImGui::Indent(14.f); ImGui::TextWrapped("%s", Narrow(n).c_str()); ImGui::Unindent(14.f);
-                }
+    // Connexions rapides (au milieu, entre le statut et la version)
+    if (!app.servers.empty()) {
+        const float tile = 44.f, sp = 10.f;
+        const float left = da.x + padX + 236.f, right = va.x - 24.f;
+        const char* lbl = "REJOINDRE";
+        const float lblW = Measure(g_fSmall, lbl).x + 14.f;
+        int n = (int)app.servers.size();
+        const int fit = (int)((right - left - lblW + sp) / (tile + sp));
+        if (n > fit) n = fit < 0 ? 0 : fit;
+        if (n > 0) {
+            const float rowW = lblW + n * tile + (n - 1) * sp;
+            float x = right - rowW;
+            Label(dl, ImVec2(x, my - F(g_fSmall)->FontSize * 0.5f), lbl);
+            x += lblW;
+            for (int i = 0; i < n; ++i) {
+                ImGui::SetCursorScreenPos(ImVec2(x + i * (tile + sp), my - tile * 0.5f));
+                ImGui::PushID(1000 + i);
+                if (ServerTile(app.servers[i], tile) && !busy && selMc) startLaunch(Launcher::ConnectUri(app.servers[i]));
+                ImGui::PopID();
             }
-        }
-        else if (app.tab == 1) {
-            // -------- Parametres du launcher --------
-            title("Paramètres du launcher");
-            bool ch = false;
-            ch |= ImGui::Checkbox("Cacher le launcher pendant le jeu", &app.cfg.hideWhilePlaying);
-            ch |= ImGui::Checkbox("Injecter le client Nexus quand il est compatible", &app.cfg.autoInject);
-            ch |= ImGui::Checkbox("Centrer la fenêtre au démarrage", &app.cfg.centerOnStart);
-            if (ch) Launcher::SaveLauncherSettings(app.cfg);
-            ImGui::Dummy(ImVec2(0, 10));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.60f, 0.60f, 0.70f, 1.f));
-            ImGui::TextWrapped("Les serveurs mis en avant et les versions de Minecraft prises en charge par le client sont definis par le developpeur et recuperes automatiquement au lancement.");
-            ImGui::PopStyleColor();
-
-            // Credits en bas
-            const float footerH = 94.f;
-            if (ImGui::GetCursorPosY() < ImGui::GetWindowHeight() - footerH) ImGui::SetCursorPosY(ImGui::GetWindowHeight() - footerH);
-            ImGui::Separator(); ImGui::Dummy(ImVec2(0, 4));
-            ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(135, 133, 158, 255));
-            ImGui::SetWindowFontScale(0.82f); ImGui::TextUnformatted("CREDITS"); ImGui::SetWindowFontScale(1.f);
-            ImGui::PopStyleColor();
-            ImGui::Dummy(ImVec2(0, 2));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.72f, 0.72f, 0.80f, 1.f));
-            ImGui::Text("Créé par  %s", Credits::kCreatedBy);
-            ImGui::Text("Signatures  %s", Credits::kSignaturesBy);
-            ImGui::Text("Versions  %s", Credits::kVersionsBy);
-            ImGui::PopStyleColor();
-        }
-        else {
-            // -------- Journal --------
-            title("Journal");
-            const auto logLines = app.log.Snapshot();
-            ImGui::Checkbox("Défilement automatique", &app.autoScroll);
-            ImGui::SameLine();
-            ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - 150.f);
-            if (ImGui::SmallButton("Copier")) {
-                std::string all; for (const auto& ln : logLines) { all += Narrow(ln.text); all += "\n"; }
-                ImGui::SetClipboardText(all.c_str());
-            }
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Effacer")) app.log.Clear();
-            ImGui::Dummy(ImVec2(0, 4));
-            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0.25f));
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12, 10));
-            ImGui::BeginChild("##log", ImVec2(0, 0), ImGuiChildFlags_Border, ImGuiWindowFlags_HorizontalScrollbar);
-            for (const auto& ln : logLines) {
-                ImVec4 col(0.80f, 0.80f, 0.88f, 1.f);
-                switch (ln.level) {
-                    case Launcher::Log::Level::Good:  col = ImVec4(0.60f, 0.88f, 0.62f, 1.f); break;
-                    case Launcher::Log::Level::Warn:  col = ImVec4(0.96f, 0.76f, 0.36f, 1.f); break;
-                    case Launcher::Log::Level::Error: col = ImVec4(0.96f, 0.48f, 0.48f, 1.f); break;
-                    default: break;
-                }
-                ImGui::PushStyleColor(ImGuiCol_Text, col);
-                ImGui::TextWrapped("%s", Narrow(ln.text).c_str());
-                ImGui::PopStyleColor();
-            }
-            if (app.autoScroll && ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 2.f) ImGui::SetScrollHereY(1.f);
-            ImGui::EndChild();
-            ImGui::PopStyleVar();
-            ImGui::PopStyleColor();
         }
     }
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
+
+    ImGui::PopFont();
     ImGui::End();
 }
 
@@ -676,7 +1048,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     wc.lpszClassName = L"NexusLauncherWnd";
     RegisterClassExW(&wc);
     // Fenetre centree sur la zone de travail (sauf si l'option est desactivee dans launcher.ini).
-    const int winW = 980, winH = 700;
+    const int winW = 1040, winH = 700;
     const fs::path lini = exeDir / L"launcher.ini";
     const bool center = GetPrivateProfileIntW(L"launcher", L"center_on_start", 1, lini.c_str()) != 0;
     int winX = CW_USEDEFAULT, winY = CW_USEDEFAULT;
@@ -685,14 +1057,19 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         winX = wa.left + ((wa.right - wa.left) - winW) / 2;
         winY = wa.top  + ((wa.bottom - wa.top) - winH) / 2;
     }
+    // Fenetre sans cadre Windows (WM_NCCALCSIZE) mais avec les styles qui gardent l'ombre,
+    // l'ancrage aux bords, la reduction depuis la barre des taches et le redimensionnement.
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Nexus Launcher",
-        WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX, winX, winY, winW, winH,
+        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX, winX, winY, winW, winH,
         nullptr, nullptr, hInst, nullptr);
 
     if (!CreateDevice(hwnd)) { CleanupDevice(); DestroyWindow(hwnd); UnregisterClassW(wc.lpszClassName, hInst); return 1; }
 
-    // Barre de titre sombre (Windows 10/11)
+    // Barre de titre sombre (Windows 10/11), ombre DWM et coins arrondis (Windows 11)
     BOOL dark = TRUE; DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof(dark));
+    const MARGINS shadow{ 1, 1, 1, 1 }; DwmExtendFrameIntoClientArea(hwnd, &shadow);
+    const int corners = 2 /*DWMWCP_ROUND*/; DwmSetWindowAttribute(hwnd, 33 /*DWMWA_WINDOW_CORNER_PREFERENCE*/, &corners, sizeof(corners));
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
     ShowWindow(hwnd, SW_SHOWDEFAULT);
     UpdateWindow(hwnd);
 
@@ -712,9 +1089,17 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
             0,
         };
         wchar_t win[MAX_PATH]; GetWindowsDirectoryW(win, MAX_PATH);
-        const std::string seg = Narrow(std::wstring(win) + L"\\Fonts\\segoeui.ttf");
-        if (GetFileAttributesA(seg.c_str()) != INVALID_FILE_ATTRIBUTES)
-            io.Fonts->AddFontFromFileTTF(seg.c_str(), 19.f, nullptr, kRanges);
+        const std::wstring fonts = std::wstring(win) + L"\\Fonts\\";
+        auto load = [&](const wchar_t* file, float px) -> ImFont* {
+            const std::string path = Narrow(fonts + file);
+            if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES) return nullptr;
+            return io.Fonts->AddFontFromFileTTF(path.c_str(), px, nullptr, kRanges);
+        };
+        g_fBody  = load(L"segoeui.ttf", 17.f);                       // 1re police chargee = police par defaut
+        g_fSemi  = load(L"seguisb.ttf", 17.f);  if (!g_fSemi)  g_fSemi  = g_fBody;
+        g_fSmall = load(L"seguisb.ttf", 12.5f); if (!g_fSmall) g_fSmall = g_fBody;
+        g_fTitle = load(L"segoeuib.ttf", 24.f); if (!g_fTitle) g_fTitle = g_fSemi;
+        g_fHero  = load(L"segoeuib.ttf", 54.f); if (!g_fHero)  g_fHero  = g_fTitle;
     }
     ApplyNexusStyle();
     ImGui_ImplWin32_Init(hwnd);

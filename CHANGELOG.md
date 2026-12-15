@@ -2,6 +2,23 @@
 
 Chaque version publiée doit avoir sa section ici **avant** de pousser le tag : c'est ce texte que les joueurs voient dans le launcher au moment de la mise à jour (une ligne par point).
 
+## [0.1.0] - 2026-12-15
+
+- Nouveau launcher : fenêtre sans cadre, onglets en haut, page d'accueil, et en bas le bouton JOUER, le choix de la version et les serveurs toujours à portée de clic
+- Nouveau serveur en connexion rapide : Nexus Network (nexusmcbe.net)
+- Nouveau menu (INSER) : catégories HUD / Monde / Joueur / Chat, recherche (Ctrl+F), liste des modules et réglages du module choisi à droite
+- Le menu peut se détacher dans sa propre fenêtre, pratique sur un deuxième écran
+- Le menu s'adapte à la taille de la fenêtre du jeu (de 75 % à 150 %)
+- Nouveaux modules HUD : coordonnées, touches, horloge, vitesse, temps de recharge, serveur, repères, durabilité, réticule, compteur d'objets, statistiques de session, chronomètre et liste des modules actifs
+- Nouveaux modules Joueur : rappel de pause et capture d'écran à la mort
+- The Hive : tes stats en direct (niveau, victoires, K/D, FKDR…), le bilan de ta session et la recherche d'un joueur
+- Nouveau module Boost FPS : réglages graphiques allégés pour gagner des images, sans toucher à la distance de rendu ni au champ de vision
+- Compatible Minecraft 1.26.70 : mini-carte, entités, caméra et auto-sprint remis en marche
+- Barres de vie, mobs sur la mini-carte et vue des grottes réservés au solo (bloqués automatiquement sur les serveurs)
+- Correction du crash à l'entrée dans un monde avec les versions récentes de GameInput
+- Correction du zoom quand le menu est ouvert
+- Corrections de stabilité et finitions
+
 ## [0.0.3] - 2026-11-18
 
 - Nouveau module Boussole : nord/sud/est/ouest et intercardinaux en haut de l'écran, flèche de cap en haut et degrés en bas ; position, taille et champ de vision réglables
