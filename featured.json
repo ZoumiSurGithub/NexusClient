@@ -5,6 +5,12 @@
 
   "servers": [
     {
+      "name": "Nexus Network",
+      "address": "nexusmcbe.net",
+      "port": 19132,
+      "logo": "https://raw.githubusercontent.com/ZoumiSurGithub/NexusClient/main/logos/nexus_network.png"
+    },
+    {
       "name": "Linesia",
       "address": "play.linesia.net",
       "port": 19132,
