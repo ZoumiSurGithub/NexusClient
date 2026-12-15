@@ -29,7 +29,7 @@ struct Offsets {
     std::string getDamageValueSig;                // short ItemStackBase::getDamageValue()
     std::string getHoverNameSig;                  // std::string ItemStackBase::getHoverName() (nom affiche)
 
-    // Lecture de l'objet en main / inventaire (offsets v26.63, d'apres Latite)
+    // Lecture de l'objet en main / inventaire (offsets v26.63)
     ptrdiff_t itemCountOffset    = 0x22;          // uint8 count dans ItemStackBase
     ptrdiff_t itemIdStringOffset = 0xD8;          // Item -> std::string id (HashedString id +0x8)
     ptrdiff_t playerSupplies     = 0x5E0;         // Player -> PlayerInventory*
@@ -123,7 +123,7 @@ struct Offsets {
     ptrdiff_t grViewMatrix        = 0x3C0;        // GameRenderer.lastViewMatrix (glm::mat4)
     ptrdiff_t grProjMatrix        = 0x440;        // GameRenderer.lastProjectionMatrix (glm::mat4)
 
-    // Zoom (methode Latite) : on hooke LevelRenderer::renderLevel et on multiplie les
+    // Zoom : on hooke LevelRenderer::renderLevel et on multiplie les
     // champs fovX/fovY du LevelRendererPlayer. Plus fiable que de hooker getFov.
     std::string zoomRenderLevelSig;               // site d'appel de LevelRenderer::renderLevel
     ptrdiff_t   lrpOffset  = 0x480;               // LevelRenderer -> LevelRendererPlayer*

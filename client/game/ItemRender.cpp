@@ -15,7 +15,7 @@
 namespace {
     using SetupFn  = void(__fastcall*)(void* view, void* uictx);
     using CtorFn   = void* (__fastcall*)(void* self, void* screenCtx, void* cinst, void* mcgame);
-    // Signature BRUTE de renderGuiItemNew (ordre reel des args, pas le wrapper Latite) :
+    // Signature BRUTE de renderGuiItemNew (ordre reel des args) :
     // (this, ctx, item, mode, x, y, ench, opacity, a9, scale, 17)
     using RenderFn = void(__fastcall*)(void* itemRenderer, void* baseCtx, void* item, int mode,
                                        float x, float y, bool ench, float opacity, float a9, float scale, int last);

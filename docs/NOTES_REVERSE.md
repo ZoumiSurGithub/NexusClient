@@ -2,10 +2,11 @@
 
 > ## ✅ ARMURE FONCTIONNELLE (v26.63) — lecture ECS robuste
 > Chaîne complète qui marche : hook `LocalPlayer::applyTurnDelta` → LocalPlayer →
-> `Actor+0x8 = EntityContext` → EnTT `try_get<ActorEquipmentComponent>` (hash
-> `0xB06141A9`) → `armorContainer->getItem(slot)` (vtable 7) → `ItemStackBase::
+> `Actor+0x8` = contexte d'entité → pool EnTT de hash `0xB06141A9` (équipement)
+> → conteneur d'armure (+0x8) → `getItem(slot)` (vtable 7) → `ItemStackBase::
 > getDamageValue` (signature) + `Item::getMaxDamage` (vtable 0x24).
-> Couche EnTT = `third_party/entt` (3.15.0) + `client/game/sdk/EcsSdk.h` + `ArmorEcs.cpp`.
+> Couche EnTT = `third_party/entt` (3.15.0, MIT) + `client/game/sdk/BedrockEcs.h`
+> (écrit pour Nexus : pools retrouvés par hash, aucun type de composant déclaré) + `ArmorEcs.cpp`.
 >
 > ### ⚠️ OBLIGATOIRE : compiler en **Release** (x64-release)
 > Minecraft est un build Release. En Debug, l'*iterator debugging* MSVC
@@ -133,7 +134,9 @@ rescan), comme pour la vie. Fiable, reproductible, indépendant de la structure 
 > Référence extraite de `LatiteClient/latite` (`src/mc/...`). **Attention** : tous les
 > offsets / index de vtable / signatures ci-dessous sont **spécifiques à LA version que
 > Latite cible** — à **vérifier/réajuster sur ton propre dump** (ils changent à chaque
-> mise à jour du jeu). Latite est **GPLv3** : réutiliser leur code = publier sous GPLv3.
+> mise à jour du jeu). Latite est **GPLv3**. Ces notes ne servent que de repères :
+> **aucun code de Latite n'est dans Nexus** (l'ancien `EcsSdk.h` a été remplacé
+> par `BedrockEcs.h`, écrit de zéro, en décembre 2026).
 
 **Comment ils récupèrent le joueur local (stable, pas de pointer-scan) :**
 - `ClientInstance` est obtenue depuis un global (`ClientInterface.clientInstance` à +0x10,

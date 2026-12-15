@@ -1,5 +1,5 @@
-// Lecture d'items via ECS (EnTT) + fonctions du jeu. Pas de __try ici (objets C++).
-#include "sdk/EcsSdk.h"
+// Lecture d'items via le registre d'entites (sdk/BedrockEcs.h) + fonctions du jeu. Pas de __try ici (objets C++).
+#include "sdk/BedrockEcs.h"
 #include "ArmorEcs.h"
 #include "core/Logger.h"
 #include <cstdint>
@@ -63,51 +63,37 @@ void Nexus_ReadItemName(void* stack, const NxItemCfg* cfg, char* out, int cap) {
 }
 
 void* Nexus_GetArmorStack(void* localPlayer, int slot, int getItemIndex) {
-    if (!localPlayer) return nullptr;
-    auto* ctx = reinterpret_cast<EntityContext*>(reinterpret_cast<char*>(localPlayer) + 0x8);
-    auto* comp = ctx->enttRegistry.try_get<ActorEquipmentComponent>(ctx->entity);
-    if (!comp || !comp->armorContainer) return nullptr;
-    return callV<void*, int>(comp->armorContainer, getItemIndex, slot);
+    const nx::ecs::ContextView* ctx = nx::ecs::ContextOf(localPlayer);
+    if (!ctx) return nullptr;
+    auto* equip = static_cast<nx::ecs::EquipmentView*>(nx::ecs::FindComponent(*ctx, nx::ecs::kEquipmentHash));
+    if (!equip || !equip->armor) return nullptr;
+    return callV<void*, int>(equip->armor, getItemIndex, slot);
 }
 
 int Nexus_ListComponents(void* actor, unsigned int* hashes, void** ptrs, int maxN) {
-    if (!actor) return 0;
-    auto* ctx = reinterpret_cast<EntityContext*>(reinterpret_cast<char*>(actor) + 0x8);
-    auto& reg = ctx->enttRegistry;
+    const nx::ecs::ContextView* ctx = nx::ecs::ContextOf(actor);
+    if (!ctx || maxN <= 0) return 0;
     int n = 0;
-    for (auto&& cur : reg.storage()) {
-        if (n >= maxN) break;
-        auto& set = cur.second;
-        if (!set.contains(ctx->entity)) continue;
-        const void* comp = set.value(ctx->entity);
-        if (!comp) continue;
-        hashes[n] = static_cast<unsigned int>(cur.first);
-        ptrs[n]   = const_cast<void*>(comp);
-        ++n;
-    }
+    nx::ecs::ForEachComponent(*ctx, [&](std::uint32_t hash, void* data) {
+        hashes[n] = hash;
+        ptrs[n]   = data;
+        return ++n < maxN;
+    });
     return n;
 }
 
 // Tous les Actor* du registre client : pool "ActorOwner" (hash 0x85B93800 en 1.26.70),
-// payload = Actor* (8 octets). Lecture seule, aucun appel de fonction du jeu.
+// dont chaque element est un Actor* (8 octets). Lecture seule, aucun appel du jeu.
 int Nexus_ListActors(void* localPlayer, unsigned int ownerHash, void** out, int maxN) {
-    if (!localPlayer || !out || maxN <= 0) return 0;
-    auto* ctx = reinterpret_cast<EntityContext*>(reinterpret_cast<char*>(localPlayer) + 0x8);
-    auto& reg = ctx->enttRegistry;
+    const nx::ecs::ContextView* ctx = nx::ecs::ContextOf(localPlayer);
+    if (!ctx || !out || maxN <= 0) return 0;
+    const nx::ecs::Pool* pool = nx::ecs::FindPool(*ctx, ownerHash);
+    if (!pool) return 0;
     int n = 0;
-    for (auto&& cur : reg.storage()) {
-        if (static_cast<unsigned int>(cur.first) != ownerHash) continue;
-        auto& set = cur.second;
-        for (auto it = set.begin(); it != set.end() && n < maxN; ++it) {
-            const auto ent = *it;
-            if (!set.contains(ent)) continue;              // tombstones (in_place_delete)
-            const void* slot = set.value(ent);
-            if (!slot) continue;
-            void* actor = *reinterpret_cast<void* const*>(slot);
-            if (actor) out[n++] = actor;
-        }
-        break;
-    }
+    nx::ecs::ForEachInPool(*pool, [&](void* data) {
+        if (void* actor = *static_cast<void* const*>(data)) out[n++] = actor;
+        return n < maxN;
+    });
     return n;
 }
 

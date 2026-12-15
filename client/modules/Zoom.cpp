@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <cmath>
 
-// Methode Latite (fiable sur cette version) : on hooke LevelRenderer::renderLevel et,
+// Methode (fiable sur cette version) : on hooke LevelRenderer::renderLevel et,
 // apres l'appel original, on multiplie les champs fovX/fovY du LevelRendererPlayer par
 // le facteur de zoom. Un facteur de 4 = x4. Pas besoin de hooker getFov.
 namespace {

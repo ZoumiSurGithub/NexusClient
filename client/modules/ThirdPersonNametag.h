@@ -2,7 +2,7 @@
 
 // Affiche ton propre nametag au-dessus de toi en 3e personne (F5).
 // Methode : NOP du saut conditionnel qui, normalement, saute le rendu du
-// nametag du joueur local (patch d'octets, comme Latite).
+// nametag du joueur local (patch d'octets).
 namespace ThirdPersonNametag {
     bool Init();              // resout les signatures
     void Shutdown();          // restaure les octets d'origine

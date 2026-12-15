@@ -2,7 +2,7 @@
 
 // Zoom : tant que la touche est maintenue (ou basculee), la camera est grossie par le
 // niveau de zoom. On hooke LevelRenderer::renderLevel et on multiplie les champs fovX/fovY
-// du LevelRendererPlayer (methode Latite, fiable sur cette version).
+// du LevelRendererPlayer (fiable sur cette version).
 namespace Zoom {
     bool Init();              // MinHook deja initialise
     void Shutdown();
