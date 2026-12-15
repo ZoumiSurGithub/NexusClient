@@ -16,25 +16,31 @@
 
 namespace GameOptions {
     // Ce que le joueur veut couper. Correspond a la section [fps_boost] de client.ini.
+    // Mode Simple, feuilles opaques et eclairage plat : coupes par defaut au depart, mais le test
+    // de Zoumi (4K, 15/12/2026) donne MOINS de FPS avec eux (114 contre 137). Desactives par
+    // defaut, laisses au choix du joueur.
     struct BoostChoices {
         bool enabled        = false;
-        bool simpleGraphics = true;   // mode graphique "Simple" (coupe aussi Graphismes eclatants)
+        bool simpleGraphics = false;   // mode graphique "Simple" (coupe aussi Graphismes eclatants)
         bool particles      = true;   // particules lointaines (les proches restent)
         bool animations     = true;   // animations des menus, des astuces, balancement de la vue
         bool clouds         = true;   // nuages
         bool fancySky       = true;   // ciel detaille
-        bool leaves         = true;   // feuilles transparentes -> opaques
-        bool smoothLighting = true;   // eclairage lisse
+        bool leaves         = false;   // feuilles transparentes -> opaques
+        bool smoothLighting = false;   // eclairage lisse
         bool waterParticles = true;   // bulles sous l'eau
         bool antialiasing   = true;   // anticrenelage (MSAA) -> desactive
         bool vsync          = false;  // synchro verticale -> desactivee (debloque les FPS, peut dechirer l'image)
         int  renderDistance = 0;      // distance de rendu max en chunks (0 = ne pas toucher) ; ne fait que baisser
+        bool vibrantLight   = true;   // Graphismes eclatants alleges : ombres, reflets, brouillard volumetrique plafonnes
+        bool pack           = true;   // pack de ressources "Nexus Boost FPS" (particules decoratives retirees)
 
         bool operator==(const BoostChoices& o) const {
             return enabled == o.enabled && simpleGraphics == o.simpleGraphics && particles == o.particles &&
                    animations == o.animations && clouds == o.clouds && fancySky == o.fancySky &&
                    leaves == o.leaves && smoothLighting == o.smoothLighting && waterParticles == o.waterParticles &&
-                   antialiasing == o.antialiasing && vsync == o.vsync && renderDistance == o.renderDistance;
+                   antialiasing == o.antialiasing && vsync == o.vsync && renderDistance == o.renderDistance &&
+                   vibrantLight == o.vibrantLight && pack == o.pack;
         }
         bool operator!=(const BoostChoices& o) const { return !(*this == o); }
     };
@@ -59,6 +65,13 @@ namespace GameOptions {
     // true si toutes les valeurs voulues sont deja dans ce fichier (desired non vide).
     bool Matches(const std::filesystem::path& optionsTxt,
                  const std::vector<std::pair<std::string, std::string>>& desired);
+
+    // Pack de ressources "Nexus Boost FPS" : installe (fichiers + entree dans global_resource_packs.json)
+    // ou retire, pour le com.mojang qui contient cet options.txt. Renvoie false en cas d'erreur.
+    bool SyncPack(const std::filesystem::path& optionsTxt, bool wanted);
+    // Ajoute / retire l'entree du pack dans le texte d'un global_resource_packs.json. Renvoie le
+    // nouveau texte (identique si rien a changer). Expose pour les tests.
+    std::string EditGlobalPacks(const std::string& json, bool wanted);
 
     // true si le boost est actuellement en place dans ce fichier (sauvegarde presente).
     bool IsApplied(const std::filesystem::path& optionsTxt);

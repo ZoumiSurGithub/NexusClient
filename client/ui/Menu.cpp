@@ -697,8 +697,11 @@ namespace {
         RowToggle("Éclairage lisse", &b.smoothLighting);
         RowToggle("Bulles sous l'eau", &b.waterParticles);
         RowToggle("Anticrénelage", &b.antialiasing);
+        RowToggle("Ombres et reflets des Graphismes éclatants", &b.vibrantLight);
+        RowToggle("Particules décoratives (pack Nexus)", &b.pack);
         RowToggle("Synchro verticale (VSync)", &b.vsync);
-        BoostNote("Activé = coupé. Les graphismes passent en mode Simple. Sans VSync, les FPS ne sont plus bloqués mais l'image peut se « déchirer » : à essayer. "
+        BoostNote("Activé = coupé. « Graphismes Fancy », « Feuilles transparentes » et « Éclairage lisse » peuvent faire PERDRE des FPS "
+                  "sur certaines cartes graphiques : désactivés par défaut, à tester chez toi. « Ombres et reflets » baisse seulement la qualité des ombres, reflets et brouillard des Graphismes éclatants. Le pack retire les feuilles qui tombent, fumées, gouttes, lucioles et éclaboussures de pluie, mais garde les particules utiles (coups critiques, totems, potions). Sans VSync, les FPS ne sont plus bloqués mais l'image peut se « déchirer » : à essayer. "
                   "Tout revient comme avant si tu désactives le boost.");
         ImGui::Dummy({ 0.f, 4.f });
 

@@ -103,6 +103,14 @@ std::vector<std::pair<std::string, std::string>> GameOptions::DesiredValues(cons
         d.push_back({ "gfx_vsync", "0" });
         d.push_back({ "gfx_max_framerate", "0" });        // 0 = pas de limite
     }
+    if (c.vibrantLight) {
+        // Reglages propres aux Graphismes eclatants (sans effet en Fancy). Plafonds : jamais plus
+        // haut que le choix du joueur. 0 = le plus bas ; 1 = bas.
+        d.push_back({ "shadow_quality", "<=1" });
+        d.push_back({ "point_light_shadow_quality", "<=1" });
+        d.push_back({ "volumetric_fog_quality", "<=1" });
+        d.push_back({ "reflections_quality", "<=1" });
+    }
     if (c.renderDistance > 0)                              // gfx_viewdistance est en blocs (16 par chunk)
         d.push_back({ "gfx_viewdistance", "<=" + std::to_string(c.renderDistance * 16) });
     return d;
@@ -158,6 +166,138 @@ int GameOptions::SyncFile(const fs::path& optionsTxt,
         if (changed && !WriteLines(optionsTxt, lines, crlf)) return -1;
     }
     return changed;
+}
+
+// ---- Pack de ressources "Nexus Boost FPS" ----------------------------------------------
+// Ne contient que des particules vanilla redefinies sans aucune particule : uniquement des effets
+// decoratifs (feuilles qui tombent, fumee de feu de camp, gouttes, lucioles, pluie qui eclabousse...).
+// Les particules utiles au jeu (coups critiques, totem, potions, colonnes de bulles) sont gardees.
+namespace {
+    constexpr const char* kPackUuid   = "6e3f2a51-9b7c-4d0e-8a1f-3c5b7d9e2f40";
+    constexpr const char* kModuleUuid = "b2d4f6a8-1c3e-4f5a-9b7d-0e2c4a6f8d13";
+    constexpr const char* kPackDir    = "NexusFpsBoost";
+    const char* const kQuietParticles[] = {
+        "minecraft:campfire_smoke_particle", "minecraft:campfire_tall_smoke_particle",
+        "minecraft:biome_tinted_leaves_particle", "minecraft:cherry_leaves_particle",
+        "minecraft:pale_oak_leaves_particle", "minecraft:orange_poplar_leaves_particle",
+        "minecraft:red_poplar_leaves_particle", "minecraft:yellow_poplar_leaves_particle",
+        "minecraft:rain_splash_particle", "minecraft:firefly_particle",
+        "minecraft:spore_blossom_ambient_particle", "minecraft:spore_blossom_shower_particle",
+        "minecraft:mycelium_dust_particle", "minecraft:falling_border_dust_particle",
+        "minecraft:rising_border_dust_particle", "minecraft:stalactite_lava_drip_particle",
+        "minecraft:stalactite_water_drip_particle", "minecraft:water_drip_particle",
+        "minecraft:lava_drip_particle", "minecraft:honey_drip_particle", "minecraft:nectar_drip_particle",
+        "minecraft:underwater_torch_particle", "minecraft:basic_smoke_particle",
+        "minecraft:obsidian_tear_particle", "minecraft:redstone_wire_dust_particle",
+        "minecraft:redstone_torch_dust_particle", "minecraft:redstone_ore_dust_particle",
+        "minecraft:redstone_repeater_dust_particle", "minecraft:lava_particle",
+        "minecraft:water_wake_particle",
+    };
+
+    std::string Manifest() {
+        return std::string("{\n  \"format_version\": 2,\n  \"header\": {\n"
+            "    \"name\": \"Nexus Boost FPS\",\n"
+            "    \"description\": \"Particules decoratives retirees (installe par Nexus)\",\n"
+            "    \"uuid\": \"") + kPackUuid + "\",\n    \"version\": [1, 0, 0],\n"
+            "    \"min_engine_version\": [1, 21, 0]\n  },\n  \"modules\": [\n    {\n"
+            "      \"type\": \"resources\",\n      \"uuid\": \"" + kModuleUuid + "\",\n"
+            "      \"version\": [1, 0, 0]\n    }\n  ]\n}\n";
+    }
+
+    // Effet de particules valide qui n'emet jamais rien.
+    std::string EmptyParticle(const std::string& id) {
+        return "{\n  \"format_version\": \"1.10.0\",\n  \"particle_effect\": {\n"
+               "    \"description\": {\n      \"identifier\": \"" + id + "\",\n"
+               "      \"basic_render_parameters\": { \"material\": \"particles_alpha\", \"texture\": \"textures/particle/particles\" }\n"
+               "    },\n    \"components\": {\n"
+               "      \"minecraft:emitter_rate_manual\": { \"max_particles\": 0 },\n"
+               "      \"minecraft:emitter_lifetime_expression\": { \"activation_expression\": 1, \"expiration_expression\": 1 },\n"
+               "      \"minecraft:emitter_shape_point\": {},\n"
+               "      \"minecraft:particle_lifetime_expression\": { \"max_lifetime\": 0 },\n"
+               "      \"minecraft:particle_appearance_billboard\": { \"size\": [0, 0], \"facing_camera_mode\": \"rotate_xyz\" }\n"
+               "    }\n  }\n}\n";
+    }
+
+    bool WriteText(const fs::path& p, const std::string& text) {
+        std::ofstream out(p, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+        out << text;
+        return static_cast<bool>(out);
+    }
+
+    bool InstallPackFiles(const fs::path& dir) {
+        std::error_code ec;
+        fs::create_directories(dir / "particles", ec);
+        if (ec) return false;
+        bool ok = WriteText(dir / "manifest.json", Manifest());
+        for (const char* id : kQuietParticles) {
+            std::string file = id;
+            file = file.substr(file.find(':') + 1) + ".json";
+            ok = WriteText(dir / "particles" / file, EmptyParticle(id)) && ok;
+        }
+        return ok;
+    }
+}
+
+std::string GameOptions::EditGlobalPacks(const std::string& json, bool wanted) {
+    std::string s = json;
+    size_t lb = s.find('[');
+    if (lb == std::string::npos) { s = "[]"; lb = 0; }
+    const size_t at = s.find(kPackUuid);
+    if (wanted) {
+        if (at != std::string::npos) return json;     // deja present
+        // En tete de liste = priorite la plus haute.
+        size_t next = s.find_first_not_of(" \t\r\n", lb + 1);
+        const bool empty = next == std::string::npos || s[next] == ']';
+        const std::string entry = std::string("\n  {\n    \"pack_id\" : \"") + kPackUuid +
+                                  "\",\n    \"version\" : [ 1, 0, 0 ]\n  }" + (empty ? "\n" : ",");
+        s.insert(lb + 1, entry);
+        return s;
+    }
+    if (at == std::string::npos) return json;         // deja absent
+    size_t ob = s.rfind('{', at), cb = s.find('}', at);
+    if (ob == std::string::npos || cb == std::string::npos) return json;
+    size_t end = cb + 1;
+    // Retire la virgule qui suit l'objet, sinon celle qui le precede.
+    size_t k = s.find_first_not_of(" \t\r\n", end);
+    if (k != std::string::npos && s[k] == ',') end = k + 1;
+    else {
+        size_t p = ob;
+        while (p > 0 && (s[p - 1] == ' ' || s[p - 1] == '\t' || s[p - 1] == '\r' || s[p - 1] == '\n')) --p;
+        if (p > 0 && s[p - 1] == ',') ob = p - 1;
+    }
+    s.erase(ob, end - ob);
+    return s;
+}
+
+bool GameOptions::SyncPack(const fs::path& optionsTxt, bool wanted) {
+    std::error_code ec;
+    const fs::path mcpe = optionsTxt.parent_path();             // ...\com.mojang\minecraftpe
+    const fs::path comMojang = mcpe.parent_path();
+    // Dossiers ou Minecraft cherche les packs : celui du compte, et "Shared" (version GDK).
+    std::vector<fs::path> packRoots{ comMojang / "resource_packs" };
+    const fs::path shared = comMojang.parent_path().parent_path().parent_path() / "Shared" / "games" / "com.mojang";
+    if (fs::is_directory(shared, ec) && !fs::equivalent(shared, comMojang, ec))
+        packRoots.push_back(shared / "resource_packs");
+
+    bool ok = true;
+    for (const auto& root : packRoots) {
+        const fs::path dir = root / kPackDir;
+        if (wanted) ok = InstallPackFiles(dir) && ok;
+        else if (fs::exists(dir, ec)) { fs::remove_all(dir, ec); if (ec) ok = false; }
+    }
+
+    const fs::path g = mcpe / "global_resource_packs.json";
+    std::string text = "[]";
+    if (fs::exists(g, ec)) {
+        std::ifstream in(g, std::ios::binary);
+        std::stringstream ss; ss << in.rdbuf(); text = ss.str();
+    } else if (!wanted) {
+        return ok;
+    }
+    const std::string edited = EditGlobalPacks(text, wanted);
+    if (edited != text) ok = WriteText(g, edited) && ok;
+    return ok;
 }
 
 bool GameOptions::Matches(const fs::path& optionsTxt,
@@ -229,6 +369,8 @@ GameOptions::BoostChoices GameOptions::LoadChoices() {
     c.waterParticles = rd(L"water_particles", c.waterParticles);
     c.antialiasing   = rd(L"antialiasing", c.antialiasing);
     c.vsync          = rd(L"vsync", c.vsync);
+    c.vibrantLight   = rd(L"vibrant_light", c.vibrantLight);
+    c.pack           = rd(L"pack", c.pack);
     c.renderDistance = static_cast<int>(GetPrivateProfileIntW(L"fps_boost", L"render_distance", 0, ini.c_str()));
     return c;
 }
@@ -240,6 +382,7 @@ GameOptions::SyncResult GameOptions::SyncAll(const BoostChoices& c, bool keepBac
         ++r.files;
         const int n = SyncFile(f, desired, keepBackup);
         if (n < 0) ++r.failed; else r.changed += n;
+        if (!SyncPack(f, c.enabled && c.pack)) ++r.failed;
     }
     return r;
 }
