@@ -1,0 +1,60 @@
+#pragma once
+// Boost FPS : reglages graphiques de Minecraft (options.txt) partages par le client et le launcher.
+//
+// Minecraft lit options.txt au demarrage et le reecrit avec ses valeurs en memoire : changer le
+// fichier pendant que le jeu tourne ne sert a rien (et serait ecrase). Le client se contente donc
+// d'enregistrer le choix du joueur dans client.ini ; c'est le launcher qui applique (ou annule)
+// le boost dans options.txt juste avant de lancer Minecraft.
+//
+// Seules les cles deja presentes dans options.txt sont modifiees. La valeur d'origine de chaque
+// cle changee est gardee dans "options.txt.nexus-boost" (a cote du fichier) pour pouvoir la
+// remettre quand le boost est coupe.
+#include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace GameOptions {
+    // Ce que le joueur veut couper. Correspond a la section [fps_boost] de client.ini.
+    struct BoostChoices {
+        bool enabled        = false;
+        bool simpleGraphics = true;   // mode graphique "Simple" (coupe aussi Graphismes eclatants)
+        bool particles      = true;   // particules lointaines (les proches restent)
+        bool animations     = true;   // animations des menus, des astuces, balancement de la vue
+        bool clouds         = true;   // nuages
+        bool fancySky       = true;   // ciel detaille
+        bool leaves         = true;   // feuilles transparentes -> opaques
+        bool smoothLighting = true;   // eclairage lisse
+        bool waterParticles = true;   // bulles sous l'eau
+        bool antialiasing   = true;   // anticrenelage (MSAA) -> desactive
+        bool vsync          = false;  // synchro verticale -> desactivee (debloque les FPS, peut dechirer l'image)
+    };
+
+    // Liste (cle options.txt, valeur "boost") voulue pour ces choix. Vide si le boost est coupe.
+    std::vector<std::pair<std::string, std::string>> DesiredValues(const BoostChoices& c);
+
+    struct SyncResult {
+        int files   = 0;   // fichiers options.txt trouves
+        int changed = 0;   // cles modifiees (boost applique ou valeur d'origine remise)
+        int failed  = 0;   // fichiers illisibles ou non enregistrables
+    };
+
+    // Met un options.txt dans l'etat voulu (desired vide = tout remettre comme avant).
+    // Renvoie le nombre de cles modifiees, ou -1 en cas d'erreur.
+    int SyncFile(const std::filesystem::path& optionsTxt,
+                 const std::vector<std::pair<std::string, std::string>>& desired);
+
+    // true si le boost est actuellement en place dans ce fichier (sauvegarde presente).
+    bool IsApplied(const std::filesystem::path& optionsTxt);
+
+#ifdef _WIN32
+    // Tous les options.txt de Minecraft Bedrock sur ce PC (version GDK et ancienne version UWP).
+    std::vector<std::filesystem::path> FindOptionsFiles();
+    // Lit la section [fps_boost] de %APPDATA%\Nexus\client.ini.
+    BoostChoices LoadChoices();
+    // Applique les choix a tous les options.txt trouves. A appeler quand Minecraft est ferme.
+    SyncResult SyncAll(const BoostChoices& c);
+    // true si au moins un options.txt porte deja le boost.
+    bool AnyApplied();
+#endif
+}

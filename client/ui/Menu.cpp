@@ -25,6 +25,8 @@
 #include "modules/DiscordRPC.h"
 #include "modules/Network.h"
 #include "modules/Screenshot.h"
+#include "modules/FpsBoost.h"
+#include "core/GameOptions.h"
 #include "modules/Hive.h"
 #include <windows.h>
 #include <shellapi.h>   // apres windows.h (ShellExecuteW)
@@ -129,7 +131,8 @@ namespace {
         const bool hovered = enabled && ImGui::IsItemHovered();
 
         float* t = ImGui::GetStateStorage()->GetFloatRef(ImGui::GetItemID(), *v ? 1.f : 0.f);
-        *t += ((*v ? 1.f : 0.f) - *t) * std::min(1.f, ImGui::GetIO().DeltaTime * 14.f);
+        if (FpsBoost::ReducedFx()) *t = *v ? 1.f : 0.f;   // Boost FPS : bascule sans animation
+        else *t += ((*v ? 1.f : 0.f) - *t) * std::min(1.f, ImGui::GetIO().DeltaTime * 14.f);
 
         const float a = enabled ? 1.f : 0.35f;
         ImVec4 bg = Mix(ImVec4(0.24f, 0.25f, 0.29f, a), Accent(a), *t);
@@ -659,6 +662,49 @@ namespace {
         ImGui::TextDisabled("Une notification apparaît une fois par objet, jusqu'à sa réparation.");
     }
 
+    // Boost FPS : reglages du jeu (appliques par le launcher) + allegements Nexus.
+    void BoostNote(const char* text) {
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("%s", text);
+        ImGui::PopTextWrapPos();
+    }
+    void BodyFpsBoost(Settings& s) {
+        auto& b = s.fpsBoost;
+        // Etat dans le jeu : options.txt n'est relu par Minecraft qu'au lancement.
+        ImGui::PushTextWrapPos(0.f);
+        const ImVec4 green(0.45f, 0.85f, 0.45f, 1.f), orange(1.f, 0.70f, 0.25f, 1.f);
+        if (FpsBoost::OptionsFiles() == 0)
+            ImGui::TextColored(orange, "Réglages de Minecraft introuvables : seuls les allègements de Nexus s'appliquent.");
+        else if (b.enabled && FpsBoost::GameApplied())
+            ImGui::TextColored(green, "Actif dans le jeu. Les changements ici s'appliqueront au prochain lancement.");
+        else if (b.enabled)
+            ImGui::TextColored(orange, "Relance Minecraft depuis le launcher Nexus pour appliquer les réglages du jeu.");
+        else if (FpsBoost::GameApplied())
+            ImGui::TextColored(orange, "Tes réglages d'origine seront remis au prochain lancement depuis le launcher.");
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy({ 0.f, 4.f });
+
+        ImGui::TextUnformatted("Coupé dans le jeu");
+        RowToggle("Graphismes Fancy et éclatants", &b.simpleGraphics);
+        RowToggle("Particules lointaines", &b.particles);
+        RowToggle("Animations (menus, astuces, vue)", &b.animations);
+        RowToggle("Nuages", &b.clouds);
+        RowToggle("Ciel détaillé", &b.fancySky);
+        RowToggle("Feuilles transparentes", &b.leaves);
+        RowToggle("Éclairage lisse", &b.smoothLighting);
+        RowToggle("Bulles sous l'eau", &b.waterParticles);
+        RowToggle("Anticrénelage", &b.antialiasing);
+        RowToggle("Synchro verticale (VSync)", &b.vsync);
+        BoostNote("Activé = coupé. Les graphismes passent en mode Simple. Sans VSync, les FPS ne sont plus bloqués mais l'image peut se « déchirer » : à essayer. "
+                  "La distance de rendu et le champ de vision ne sont pas touchés. Tout revient comme avant si tu désactives le boost.");
+        ImGui::Dummy({ 0.f, 4.f });
+
+        ImGui::TextUnformatted("Nexus");
+        RowToggle("Priorité haute pour Minecraft", &s.fpsBoostPriority);
+        BoostNote("Windows donne plus de temps processeur à Minecraft et ne le bride plus en mode économie d'énergie. "
+                  "Les animations du menu et du HUD de Nexus sont aussi coupées. Effet immédiat.");
+    }
+
     void BodyCrosshair(Settings& s) {
         static const char* styles[] = { "Croix", "Point", "Cercle", "Croix + point" };
         RowLabel("Forme");       Segmented("chstyle", &s.crosshairStyle, styles, 4);
@@ -871,6 +917,7 @@ namespace {
     const char* DescModList()   { return "Liste des modules activés, dans un coin de l'écran."; }
     const char* DescPause()     { return "Notification qui te rappelle de faire une pause."; }
     const char* DescDeathShot() { return "Capture d'écran automatique à ta mort, coordonnées dans le nom du fichier."; }
+    const char* DescFpsBoost()  { return "Coupe les effets graphiques et animations qui coûtent des FPS, sans changer le gameplay."; }
     const char* DescDura()      { return "Notification quand ton armure ou ton outil est presque cassé."; }
 
     // ---- Pages ------------------------------------------------------------------
@@ -1325,7 +1372,8 @@ namespace {
             {
                 ImDrawList* dl = ImGui::GetWindowDrawList();
                 const char* tag = "RECOMMANDÉ";
-                const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 3.0f);
+                const float pulse = FpsBoost::ReducedFx() ? 0.5f
+                                  : 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 3.0f);
                 const float fs = ImGui::GetFontSize() * 0.58f * (1.0f + 0.14f * pulse);
                 const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0.f, tag);
                 const float padx = 5.f, pady = 2.f;
@@ -1595,6 +1643,7 @@ namespace {
         { "stopwatch",0, "Chronomètre",             DescStopwatch,  [](Settings& s) { return &s.stopwatchEnabled; },  nullptr,                       0, false, IcClock,    BodyStopwatch },
         { "modlist",  0, "Liste des modules",       DescModList,    [](Settings& s) { return &s.moduleListEnabled; }, nullptr,                       0, false, IcHud,      BodyModuleList },
         { "pause",    2, "Rappel de pause",         DescPause,      [](Settings& s) { return &s.pauseReminderEnabled; }, nullptr,                    0, false, IcClock,    BodyPauseReminder },
+        { "fpsboost", 1, "Boost FPS",               DescFpsBoost,   [](Settings& s) { return &s.fpsBoost.enabled; },  nullptr,                       0, false, IcBolt,     BodyFpsBoost },
         { "deathshot",2, "Capture à la mort",       DescDeathShot,  [](Settings& s) { return &s.deathShotEnabled; },  nullptr,                       0, false, IcCamera,   nullptr },
     };
     constexpr int kModuleCount = IM_ARRAYSIZE(kModules);
@@ -1745,7 +1794,7 @@ bool Ui::IsMenuOpen() { return g_menuOpen; }
 // appele des dizaines de fois par image, inutile de refaire la conversion HSV a chaque appel.
 ImVec4 Ui::AccentColor(float a) {
     const auto& s = Config::GetSettings();
-    if (s.accentRainbow) {
+    if (s.accentRainbow && !FpsBoost::ReducedFx()) {   // Boost FPS : accent fixe
         static int   s_frame = -1;
         static float s_r = 1.f, s_g = 1.f, s_b = 1.f;
         const int fr = ImGui::GetFrameCount();
@@ -1763,6 +1812,7 @@ ImVec4 Ui::AccentColor(float a) {
 
 void Ui::Render() {
     ApplyTheme();
+    FpsBoost::Tick();   // Boost FPS : priorite du processus selon le reglage
 
     // INSER (ouvrir/fermer) et FIN (decharger) detectees ici, quelle que soit la fenetre active.
     {

@@ -1,5 +1,6 @@
 #include "Launcher.h"
 #include "version.h"   // NEXUS_UPDATE_REPO (URL de la config distante)
+#include "core/GameOptions.h"   // Boost FPS (options.txt de Minecraft)
 
 #include <tlhelp32.h>
 #include <aclapi.h>
@@ -1025,6 +1026,17 @@ static void DoLaunch(const LaunchRequest& req, Log& log) {
     DWORD pid = FindProcess(kProcessName);
     // On lance l'URI si Minecraft n'est pas deja ouvert, ou s'il faut rejoindre un serveur
     // (l'URI de connexion fait rejoindre le serveur meme sur une instance deja lancee).
+    // Boost FPS : Minecraft ne lit options.txt qu'au demarrage (et le reecrit en jeu), donc on
+    // applique ou annule le boost choisi dans Nexus juste avant de lancer le jeu.
+    if (!pid) {
+        const GameOptions::BoostChoices boost = GameOptions::LoadChoices();
+        const GameOptions::SyncResult r = GameOptions::SyncAll(boost);
+        if (r.failed) log.Warn(L"Boost FPS : impossible de modifier les réglages de Minecraft.");
+        else if (r.changed && boost.enabled) log.Good(L"Boost FPS appliqué aux réglages de Minecraft.");
+        else if (r.changed) log.Info(L"Boost FPS retiré : réglages d'origine de Minecraft remis.");
+    } else if (GameOptions::LoadChoices().enabled && !GameOptions::AnyApplied()) {
+        log.Warn(L"Boost FPS : Minecraft est déjà ouvert, relance-le pour l'appliquer.");
+    }
     if (!pid || connect) {
         log.Info(connect ? L"Connexion au serveur..." : L"Lancement de Minecraft Bedrock...");
         if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", uri.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32) {
