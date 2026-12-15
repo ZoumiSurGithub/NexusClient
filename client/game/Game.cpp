@@ -265,7 +265,7 @@ namespace {
                          (unsigned long long)base, (unsigned long long)(lvt - base));
                 __try {
                     void** vt = reinterpret_cast<void**>(lvt);
-                    for (int i = 0x138; i <= 0x158; ++i) {   // plage autour de 0x145 (Latite)
+                    for (int i = 0x138; i <= 0x158; ++i) {   // plage autour de 0x145
                         uintptr_t fn = reinterpret_cast<uintptr_t>(vt[i]);
                         LOG_INFO("EL: vtable[0x%X] -> abs 0x%llX (RVA 0x%llX)",
                                  i, (unsigned long long)fn, (unsigned long long)(fn - base));
@@ -351,8 +351,8 @@ namespace {
         return size;
     }
 
-    // ---- Resolution stable du LocalPlayer via ClientInstance (methode Latite) --------
-    // Offsets de la marche (v26.63, d'apres le SDK Latite ; a reverifier a chaque MAJ).
+    // ---- Resolution stable du LocalPlayer via ClientInstance ------------------------
+    // Offsets de la marche (v26.63 ; a reverifier a chaque MAJ).
     constexpr ptrdiff_t kWinMainToPlatform   = 0x8;    // winMain -> Platform_GameCore
     constexpr ptrdiff_t kPlatformToGameCore  = 0x78;   // Platform_GameCore -> GameCore
     constexpr ptrdiff_t kGameCoreToGame      = 0x48;   // GameCore -> MinecraftGame
