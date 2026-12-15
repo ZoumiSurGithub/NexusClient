@@ -42,6 +42,23 @@ static ID3D11RenderTargetView*  g_rtv = nullptr;
 struct LogoTex { ID3D11ShaderResourceView* srv = nullptr; int w = 0, h = 0; bool tried = false; };
 static std::map<std::wstring, LogoTex> g_logos;
 
+// Cree une texture D3D11 a partir de pixels RGBA (logos, fond de la banniere).
+static LogoTex MakeTexture(const unsigned char* rgba, int w, int h) {
+    LogoTex t; t.tried = true;
+    if (!g_device || !rgba || w <= 0 || h <= 0) return t;
+    D3D11_TEXTURE2D_DESC d{}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1;
+    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
+    d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA sr{}; sr.pSysMem = rgba; sr.SysMemPitch = w * 4;
+    ID3D11Texture2D* tex = nullptr;
+    if (SUCCEEDED(g_device->CreateTexture2D(&d, &sr, &tex)) && tex) {
+        g_device->CreateShaderResourceView(tex, nullptr, &t.srv);
+        tex->Release();
+        t.w = w; t.h = h;
+    }
+    return t;
+}
+
 static const LogoTex& GetLogo(const std::wstring& path) {
     LogoTex& t = g_logos[path];
     if (t.tried) return t;                 // charge une seule fois (l'UI tourne a chaque frame)
@@ -58,16 +75,8 @@ static const LogoTex& GetLogo(const std::wstring& path) {
     unsigned char* data = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()),
                                                 (int)bytes.size(), &w, &h, &ch, 4);
     if (!data) return t;
-    D3D11_TEXTURE2D_DESC d{}; d.Width = w; d.Height = h; d.MipLevels = 1; d.ArraySize = 1;
-    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM; d.SampleDesc.Count = 1;
-    d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    D3D11_SUBRESOURCE_DATA sr{}; sr.pSysMem = data; sr.SysMemPitch = w * 4;
-    ID3D11Texture2D* tex = nullptr;
-    if (SUCCEEDED(g_device->CreateTexture2D(&d, &sr, &tex)) && tex) {
-        g_device->CreateShaderResourceView(tex, nullptr, &t.srv);
-        tex->Release();
-        t.w = w; t.h = h;
-    }
+    const LogoTex made = MakeTexture(data, w, h);
+    t.srv = made.srv; t.w = made.w; t.h = made.h;
     stbi_image_free(data);
     return t;
 }
@@ -588,6 +597,39 @@ static void PageTitle(const char* t, const char* sub) {
     ImGui::Dummy(ImVec2(0, th + (sub ? F(g_fBody)->FontSize + 18.f : 12.f)));
 }
 
+// Fond de la banniere de l'accueil, calcule une fois (pixels RGBA, taille de reference 976x224).
+static constexpr int kBannerW = 976, kBannerH = 224;
+static std::vector<unsigned char> BakeBanner(int w, int h) {
+    std::vector<unsigned char> px((size_t)w * h * 4);
+    struct G { float x, y, r, cr, cg, cb, a; };
+    const G glows[] = { { w - 120.f, 40.f, 260.f, 139, 92, 246, 120 / 255.f },     // violet en haut a droite
+                        { w - 40.f, h + 10.f, 200.f, 236, 72, 153, 70 / 255.f } };  // rose en bas a droite
+    const float dl = std::sqrt((float)w * w + (float)h * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            // degrade diagonal : violet profond (haut droite) -> presque noir (bas gauche)
+            float t = ((w - x) * (float)w + y * (float)h) / (dl * dl);
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            float r = 46 + (16 - 46) * t, g = 26 + (13 - 26) * t, b = 98 + (30 - 98) * t;
+            for (const G& gl : glows) {
+                const float d = std::sqrt((x - gl.x) * (x - gl.x) + (y - gl.y) * (y - gl.y));
+                if (d >= gl.r) continue;
+                const float a = gl.a * (1.f - d / gl.r);
+                r += (gl.cr - r) * a; g += (gl.cg - g) * a; b += (gl.cb - b) * a;
+            }
+            // fines diagonales decoratives (de (x0, h) a (x0 + 160, 0))
+            for (int i = 0; i < 9; ++i) {
+                const float x0 = w - 380.f + i * 38.f;
+                const float lx = x0 + 160.f * (1.f - (float)y / h);       // x de la ligne a cette hauteur
+                const float dist = std::fabs(x - lx) * (float)h / std::sqrt(160.f * 160.f + (float)h * h);
+                if (dist < 1.f) { const float a = (7 / 255.f) * (1.f - dist); r += (255 - r) * a; g += (255 - g) * a; b += (255 - b) * a; }
+            }
+            unsigned char* o = &px[((size_t)y * w + x) * 4];
+            o[0] = (unsigned char)(r + 0.5f); o[1] = (unsigned char)(g + 0.5f); o[2] = (unsigned char)(b + 0.5f); o[3] = 255;
+        }
+    return px;
+}
+
 static void HomePage(App& app, const std::string& mcLabel) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float W = ImGui::GetContentRegionAvail().x;
@@ -595,18 +637,17 @@ static void HomePage(App& app, const std::string& mcLabel) {
     const float H = 224.f;
     const ImVec2 q(p.x + W, p.y + H);
 
-    // Banniere : degrade profond + halos + grand logo en filigrane
+    // Banniere : degrade + halos + diagonales precalcules dans une texture, affichee avec des
+    // coins arrondis (AddImageRounded). Un clip rectangulaire laissait deborder les halos
+    // dans les coins arrondis ; la texture, elle, est decoupee proprement.
     Shadow(dl, p, q, 18.f);
-    GradientRect(dl, p, q, 18.f, IM_COL32(46, 26, 98, 255), IM_COL32(16, 13, 30, 255), ImVec2(p.x + W, p.y), ImVec2(p.x, q.y));
-    dl->PushClipRect(p, q, true);
-    Glow(dl, ImVec2(q.x - 120.f, p.y + 40.f), 260.f, IM_COL32(139, 92, 246, 120));
-    Glow(dl, ImVec2(q.x - 40.f, q.y + 10.f), 200.f, IM_COL32(236, 72, 153, 70));
-    for (int i = 0; i < 9; ++i) {   // fines diagonales decoratives
-        const float x0 = q.x - 380.f + i * 38.f;
-        dl->AddLine(ImVec2(x0, q.y), ImVec2(x0 + 160.f, p.y), IM_COL32(255, 255, 255, 7), 1.f);
-    }
+    static const LogoTex banner = [] {
+        const std::vector<unsigned char> px = BakeBanner(kBannerW, kBannerH);
+        return MakeTexture(px.data(), kBannerW, kBannerH);
+    }();
+    if (banner.srv) dl->AddImageRounded((ImTextureID)banner.srv, p, q, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 18.f);
+    else GradientRect(dl, p, q, 18.f, IM_COL32(46, 26, 98, 255), IM_COL32(16, 13, 30, 255), ImVec2(p.x + W, p.y), ImVec2(p.x, q.y));
     DrawNexusMark(dl, ImVec2(q.x - 130.f, p.y + H * 0.5f), 78.f, 0.9f);
-    dl->PopClipRect();
     dl->AddRect(p, q, IM_COL32(255, 255, 255, 22), 18.f);
 
     const float lx = p.x + 34.f;
@@ -737,18 +778,52 @@ static void SettingsPage(App& app) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float W = ImGui::GetContentRegionAvail().x;
     ImVec2 p = ImGui::GetCursorScreenPos();
-    Label(dl, p, "À PROPOS");
+    Label(dl, p, "CRÉDITS");
     p.y += F(g_fSmall)->FontSize + 10.f;
-    const float lh = F(g_fBody)->FontSize + 8.f, h = 20.f + lh * 4.f + 12.f;
+
+    // Carte : en-tete Nexus + une tuile par personne (2 colonnes)
+    const int   n = Credits::kPeopleCount, cols = 2, rows = (n + cols - 1) / cols;
+    const float pad = 20.f, gap = 12.f, headH = 66.f, tileH = 76.f;
+    const float h = headH + rows * tileH + (rows - 1) * gap + pad;
     dl->AddRectFilled(p, ImVec2(p.x + W, p.y + h), kCard, 12.f);
     dl->AddRect(p, ImVec2(p.x + W, p.y + h), kLine, 12.f);
-    const char* keys[] = { "Version", "Créé par", "Signatures", "Versions de Minecraft" };
-    const std::string vals[] = { "Launcher v" + Narrow(NEXUS_VERSION_W), Credits::kCreatedBy, Credits::kSignaturesBy, Credits::kVersionsBy };
-    for (int i = 0; i < 4; ++i) {
-        const float y = p.y + 16.f + lh * i;
-        Text(dl, g_fBody, ImVec2(p.x + 20.f, y), kTextDim, keys[i]);
-        const ImVec2 vs = Measure(g_fSemi, vals[i].c_str());
-        Text(dl, g_fSemi, ImVec2(p.x + W - 20.f - vs.x, y), kText, vals[i].c_str());
+    DrawNexusMark(dl, ImVec2(p.x + pad + 16.f, p.y + headH * 0.5f), 16.f);
+    Text(dl, g_fSemi, ImVec2(p.x + pad + 44.f, p.y + headH * 0.5f - F(g_fSemi)->FontSize + 1.f), kText, "Nexus");
+    Text(dl, g_fBody, ImVec2(p.x + pad + 44.f, p.y + headH * 0.5f + 2.f), kTextDim,
+         ("Launcher v" + Narrow(NEXUS_VERSION_W) + "  \xE2\x80\xA2  client Minecraft Bedrock").c_str());
+    dl->AddLine(ImVec2(p.x + pad, p.y + headH - 0.5f), ImVec2(p.x + W - pad, p.y + headH - 0.5f), kLine);
+
+    static const ImU32 kAv[][2] = { { IM_COL32(167, 139, 250, 255), IM_COL32(236, 72, 153, 255) },
+                                    { IM_COL32(251, 146, 60, 255),  IM_COL32(217, 119, 87, 255) },
+                                    { IM_COL32(96, 165, 250, 255),  IM_COL32(129, 140, 248, 255) },
+                                    { IM_COL32(74, 222, 128, 255),  IM_COL32(45, 212, 191, 255) } };
+    const float tw = (W - pad * 2.f - gap) / cols;
+    for (int i = 0; i < n; ++i) {
+        const Credits::Person& pp = Credits::kPeople[i];
+        const ImVec2 a(p.x + pad + (i % cols) * (tw + gap), p.y + headH + pad * 0.5f + (i / cols) * (tileH + gap));
+        const ImVec2 b(a.x + tw, a.y + tileH - 8.f);
+        dl->AddRectFilled(a, b, IM_COL32(255, 255, 255, 6), 10.f);
+        // avatar : pastille degradee avec l'initiale
+        const float r = 20.f; const ImVec2 c(a.x + 14.f + r, (a.y + b.y) * 0.5f);
+        const ImU32* av = kAv[i % 4];
+        const int v0 = dl->VtxBuffer.Size;
+        dl->AddCircleFilled(c, r, IM_COL32_WHITE, 32);
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), av[0], av[1]);
+        const std::string ini(pp.name, 1);
+        const ImVec2 is = Measure(g_fTitle, ini.c_str());
+        Text(dl, g_fTitle, ImVec2(c.x - is.x * 0.5f, c.y - is.y * 0.5f), IM_COL32_WHITE, ini.c_str());
+        // nom + role (pastille) + apport
+        const float tx = c.x + r + 14.f, maxW = b.x - tx - 12.f;
+        const float ny = a.y + (tileH - 8.f) * 0.5f - F(g_fSemi)->FontSize - 1.f;
+        Text(dl, g_fSemi, ImVec2(tx, ny), kText, pp.name);
+        const float nw = Measure(g_fSemi, pp.name).x;
+        const ImVec2 rs = Measure(g_fSmall, pp.role);
+        const ImVec2 ra(tx + nw + 8.f, ny + (F(g_fSemi)->FontSize - rs.y - 6.f) * 0.5f + 1.f);
+        if (ra.x + rs.x + 12.f <= b.x - 8.f) {
+            dl->AddRectFilled(ra, ImVec2(ra.x + rs.x + 12.f, ra.y + rs.y + 6.f), WithAlpha(av[0], 0.18f), 5.f);
+            Text(dl, g_fSmall, ImVec2(ra.x + 6.f, ra.y + 3.f), LerpCol(av[0], IM_COL32_WHITE, 0.35f), pp.role);
+        }
+        Text(dl, g_fBody, ImVec2(tx, ny + F(g_fSemi)->FontSize + 4.f), kTextDim, Ellipsize(g_fBody, pp.what, maxW).c_str());
     }
     ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h + 12.f));
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(kTextFaint));
@@ -974,7 +1049,7 @@ static void DrawUi(App& app) {
         if (busy) {  // reflet qui defile pendant l'operation
             const float t = (float)std::fmod(ImGui::GetTime() * 0.9, 1.4) - 0.2f;
             const float sx = a.x + (b.x - a.x) * t;
-            dl->PushClipRect(a, b, true);
+            dl->PushClipRect(ImVec2(a.x + 12.f, a.y), ImVec2(b.x - 12.f, b.y), true);   // hors des coins arrondis
             const ImU32 c0 = IM_COL32(167, 139, 250, 0), c1 = IM_COL32(167, 139, 250, 55);
             GradientRect(dl, ImVec2(sx - 70.f, a.y), ImVec2(sx, b.y), 0.f, c0, c1, ImVec2(sx - 70.f, 0), ImVec2(sx, 0));
             GradientRect(dl, ImVec2(sx, a.y), ImVec2(sx + 70.f, b.y), 0.f, c1, c0, ImVec2(sx, 0), ImVec2(sx + 70.f, 0));

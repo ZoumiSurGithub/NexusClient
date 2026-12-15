@@ -1421,16 +1421,12 @@ namespace {
         if (BeginCard("##about", "À propos", "Nexus · client Minecraft Bedrock")) {
             ImGui::Dummy({ 0.f, 2.f });
             RowLabel("Version");    ImGui::TextColored(Accent(), "%s", Credits::kVersion);
-            RowLabel("Créé par");   ImGui::TextUnformatted(Credits::kCreatedBy);
-            RowLabel("Signatures"); ImGui::TextUnformatted(Credits::kSignaturesBy);
-            RowLabel("Versions");   ImGui::TextUnformatted(Credits::kVersionsBy);
-            ImGui::Dummy({ 0.f, 2.f });
-            ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
-            ImGui::PushTextWrapPos(0.f);
-            ImGui::TextUnformatted("Le client (launcher, DLL, menu et modules) a été écrit par Claude ; "
-                                   "Zoumi a trouvé les signatures du jeu et testé le client.");
-            ImGui::PopTextWrapPos();
-            ImGui::PopStyleColor();
+            for (int i = 0; i < Credits::kPeopleCount; ++i) {
+                const Credits::Person& pp = Credits::kPeople[i];
+                RowLabel(pp.role);
+                ImGui::TextUnformatted(pp.name);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", pp.what);
+            }
         }
         EndCard();
     }
