@@ -497,14 +497,17 @@ namespace {
         return info;
     }
 
+    // Apercu / demo : une panoplie en diamant comme en partie (memes noms que le jeu en
+    // francais, durabilites fixes et plausibles). Une piece par couleur de la jauge :
+    // vert, vert, orange, rouge (sous le seuil "bas" -> pulsation), et une epee.
     Game::Snapshot DemoSnapshot() {
         Game::Snapshot snap;
         snap.inGame = true;
         snap.demo = true;
-        const double t = GetTickCount64() / 1000.0;
-        const int maxes[Game::SlotCount] = { 363, 528, 495, 429, 1561 }; // diamant + epee diamant
+        const int maxes[Game::SlotCount]  = { 363, 528, 495, 429, 1561 };   // diamant + epee diamant
+        const int remain[Game::SlotCount] = { 341, 455, 212,  31, 1384 };   // durabilite restante
         const char* names[Game::SlotCount] = {
-            "diamond helmet", "diamond chestplate", "diamond leggings", "diamond boots", "diamond sword"
+            "Casque en diamant", "Plastron en diamant", "Jambières en diamant", "Bottes en diamant", "Épée en diamant"
         };
         for (int i = 0; i < Game::SlotCount; ++i) {
             auto& it = snap.items[i];
@@ -512,8 +515,7 @@ namespace {
             it.maxDamage = maxes[i];
             it.count = 1;
             strncpy(it.name, names[i], sizeof(it.name) - 1);
-            const double phase = 0.5 + 0.5 * std::sin(t * 0.3 + i * 1.3);
-            it.damage = static_cast<int>(it.maxDamage * (1.0 - phase * 0.97));
+            it.damage = maxes[i] - remain[i];
         }
         return snap;
     }

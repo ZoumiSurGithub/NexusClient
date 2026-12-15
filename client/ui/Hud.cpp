@@ -132,6 +132,40 @@ namespace {
         ImGui::Dummy({ size, size });
     }
 
+    // Apercu (hors partie) : la VRAIE icone de l'objet, lue dans les fichiers du jeu et
+    // redessinee pixel par pixel (meme taille que le rendu du jeu en partie : le sprite
+    // 16x16 remplit la case). Sans texture trouvee : silhouette dessinee a la main.
+    const char* kPreviewIcons[Game::SlotCount] = {
+        "diamond_helmet", "diamond_chestplate", "diamond_leggings", "diamond_boots", "diamond_sword"
+    };
+    void DrawPreviewIcon(float size, float scale, int slot) {
+        const IconPixels* ic = (slot >= 0 && slot < Game::SlotCount) ? IconPixelsFor(kPreviewIcons[slot]) : nullptr;
+        if (!ic) { DrawIconPlaceholder(size, scale, slot); return; }
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 o = ImGui::GetCursorScreenPos();
+        const float px = size / float((std::max)(ic->w, ic->h));
+        const float alpha = ImGui::GetStyle().Alpha;   // suit l'opacite du HUD
+        for (int y = 0; y < ic->h; ++y) {
+            int x = 0;
+            while (x < ic->w) {
+                const unsigned int c = ic->rgba[size_t(y) * ic->w + x];
+                int run = 1;   // pixels identiques consecutifs -> un seul rectangle
+                while (x + run < ic->w && ic->rgba[size_t(y) * ic->w + x + run] == c) ++run;
+                const unsigned int a = (c >> IM_COL32_A_SHIFT) & 0xFF;
+                if (a > 0) {
+                    const unsigned int a2 = static_cast<unsigned int>(a * alpha + 0.5f);
+                    const ImU32 col = (c & ~IM_COL32_A_MASK) | (a2 << IM_COL32_A_SHIFT);
+                    // arrondi au pixel ecran : pas de fines lignes entre les pixels du sprite
+                    const float x0 = floorf(o.x + x * px + 0.5f), x1 = floorf(o.x + (x + run) * px + 0.5f);
+                    const float y0 = floorf(o.y + y * px + 0.5f), y1 = floorf(o.y + (y + 1) * px + 0.5f);
+                    dl->AddRectFilled({ x0, y0 }, { x1, y1 }, col);
+                }
+                x += run;
+            }
+        }
+        ImGui::Dummy({ size, size });
+    }
+
     // Durabilite compacte : une pilule arrondie, remplissage anime, valeur integree.
     // ratio = remplissage (deja lisse) ; pulse 0..1 pour l'effet "bas" ; value optionnel.
     void DrawDuraPill(float ratio, ImVec4 color, float width, float height,
@@ -403,10 +437,12 @@ void Hud::RenderArmor(bool edit) {
     if (!BeginHudWindow("##armor", s.armorX, s.armorY, edit, winBg, !gameBg, &s.armorAnchor, s.armorMargin, s.armorHotbarY, s.armorBgAlpha)) { HudEnd(); return; }
     ImGui::SetWindowFontScale(armScale);
 
-    if (snap.demo || preview)
+    // Mode demo seulement : en apercu (menu ouvert hors partie), pas de titre, pour que
+    // le panneau ait exactement la taille et l'allure qu'il aura en partie.
+    if (snap.demo && !preview)
     {
         const ImVec4 ac_ = Ui::AccentColor(); const float ac[3] = { ac_.x, ac_.y, ac_.z };
-        ImGui::TextColored(ImVec4(ac[0], ac[1], ac[2], 1.f), preview ? "Aperçu" : "DÉMO");
+        ImGui::TextColored(ImVec4(ac[0], ac[1], ac[2], 1.f), "DÉMO");
     }
 
     const float lineH0 = ImGui::GetTextLineHeight();
@@ -476,7 +512,7 @@ void Hud::RenderArmor(bool edit) {
         // + le pointeur d'item a ItemRender, qui dessine la vraie texture via le jeu.
         // Sinon (ou apercu) : le nom en texte.
         const bool canIcon = s.armorDisplayMode == 1 && it.present && !preview && !snap.demo && ItemRender::Active();
-        // Apercu (menu, pas de joueur) : pas d'ItemStack a rendre -> placeholder diamant.
+        // Apercu (menu, pas de joueur) : pas d'ItemStack a rendre -> vraie icone lue dans le jeu.
         const bool previewIcon = s.armorDisplayMode == 1 && it.present && (preview || snap.demo);
         const float iconPx = 42.f * armScale;
         auto drawLabelOrIcon = [&]() {
@@ -486,7 +522,7 @@ void Hud::RenderArmor(bool edit) {
                 ItemRender::QueueIcon(raw, p.x, p.y, iconPx);
                 ImGui::Dummy(ImVec2(iconPx, iconPx));
             } else if (previewIcon) {
-                DrawIconPlaceholder(iconPx, armScale, i);
+                DrawPreviewIcon(iconPx, armScale, i);
             } else {
                 ImGui::TextUnformatted(lbl);
             }
