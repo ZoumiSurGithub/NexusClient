@@ -698,7 +698,8 @@ namespace {
         RowToggle("Bulles sous l'eau", &b.waterParticles);
         RowToggle("Anticrénelage", &b.antialiasing);
         RowToggle("Synchro verticale (VSync)", &b.vsync);
-        BoostNote("Activé = coupé. Les graphismes passent en mode Simple. Sans VSync, les FPS ne sont plus bloqués mais l'image peut se « déchirer » : à essayer. "
+        BoostNote("Activé = coupé. « Graphismes Fancy », « Feuilles transparentes » et « Éclairage lisse » peuvent faire PERDRE des FPS "
+                  "sur certaines cartes graphiques : désactivés par défaut, à tester chez toi. Sans VSync, les FPS ne sont plus bloqués mais l'image peut se « déchirer » : à essayer. "
                   "Tout revient comme avant si tu désactives le boost.");
         ImGui::Dummy({ 0.f, 4.f });
 

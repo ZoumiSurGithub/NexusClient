@@ -16,15 +16,18 @@
 
 namespace GameOptions {
     // Ce que le joueur veut couper. Correspond a la section [fps_boost] de client.ini.
+    // Mode Simple, feuilles opaques et eclairage plat : coupes par defaut au depart, mais le test
+    // de Zoumi (4K, 15/12/2026) donne MOINS de FPS avec eux (114 contre 137). Desactives par
+    // defaut, laisses au choix du joueur.
     struct BoostChoices {
         bool enabled        = false;
-        bool simpleGraphics = true;   // mode graphique "Simple" (coupe aussi Graphismes eclatants)
+        bool simpleGraphics = false;   // mode graphique "Simple" (coupe aussi Graphismes eclatants)
         bool particles      = true;   // particules lointaines (les proches restent)
         bool animations     = true;   // animations des menus, des astuces, balancement de la vue
         bool clouds         = true;   // nuages
         bool fancySky       = true;   // ciel detaille
-        bool leaves         = true;   // feuilles transparentes -> opaques
-        bool smoothLighting = true;   // eclairage lisse
+        bool leaves         = false;   // feuilles transparentes -> opaques
+        bool smoothLighting = false;   // eclairage lisse
         bool waterParticles = true;   // bulles sous l'eau
         bool antialiasing   = true;   // anticrenelage (MSAA) -> desactive
         bool vsync          = false;  // synchro verticale -> desactivee (debloque les FPS, peut dechirer l'image)
