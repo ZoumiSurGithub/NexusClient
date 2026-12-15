@@ -803,8 +803,11 @@ static void SettingsPage(App& app) {
          ("Launcher v" + Narrow(NEXUS_VERSION_W) + "  \xE2\x80\xA2  client Minecraft Bedrock").c_str());
     dl->AddLine(ImVec2(p.x + pad, p.y + headH - 0.5f), ImVec2(p.x + W - pad, p.y + headH - 0.5f), kLine);
     {   // boutons de liens a droite de l'en-tete
-        const ImVec2 bs(118.f, 34.f);
-        ImGui::SetCursorScreenPos(ImVec2(p.x + W - pad - bs.x * 2.f - 8.f, p.y + (headH - bs.y) * 0.5f));
+        const ImVec2 bs(108.f, 34.f);
+        ImGui::SetCursorScreenPos(ImVec2(p.x + W - pad - bs.x * 3.f - 16.f, p.y + (headH - bs.y) * 0.5f));
+        if (GhostButton("Discord##cred", bs)) OpenUrl(Credits::kDiscordUrl);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Credits::kDiscordUrl);
+        ImGui::SameLine(0, 8);
         if (GhostButton("GitHub##cred", bs)) OpenUrl(Credits::kRepoUrl);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Credits::kRepoUrl);
         ImGui::SameLine(0, 8);
