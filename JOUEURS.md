@@ -14,7 +14,6 @@ Créé par **Claude** (Anthropic) · signatures et tests : **Zoumi**.
    - Certains antivirus signalent Nexus car il s'injecte dans le jeu (c'est le principe de tous les clients Bedrock). Tu peux ajouter le dossier de Nexus aux exceptions.
 4. Le launcher ouvre Minecraft et charge Nexus.
 
-**Optionnel :** double-clique sur `NexusTitle.mcpack`, puis active **Nexus Titre** dans *Paramètres → Ressources globales* pour avoir le logo NEXUS sur l'écran d'accueil.
 
 ## Utilisation
 

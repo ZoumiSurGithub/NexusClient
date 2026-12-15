@@ -163,9 +163,6 @@ if(EXISTS "${OFFSETS_FILE}" AND NEXUS_VERSION MATCHES "-dev")
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             ${OFFSETS_FILE} $<TARGET_FILE_DIR:Nexus>/offsets.ini)
 endif()
-add_custom_command(TARGET NexusLauncher POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/assets/NexusTitle.mcpack $<TARGET_FILE_DIR:NexusLauncher>/NexusTitle.mcpack)
 # Notes de version (panneau "Nouveautes" du launcher) + exemple de manifeste clients.
 add_custom_command(TARGET NexusLauncher POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
