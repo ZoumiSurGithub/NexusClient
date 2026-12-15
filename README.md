@@ -42,7 +42,6 @@ Un serveur mis en avant par l'équipe : un clic lance Minecraft et t'y connecte 
 ## Crédits
 
 - Conçu et développé par **Claude (Anthropic)** — https://claude.ai
-- Signatures : **Latite**
 - Liste des versions & paquets : **OnixClient** — https://github.com/OnixClient/onix_compatible_appx
 - Maintenu par **Zoumi** — https://github.com/ZoumiSurGithub
 
