@@ -2,7 +2,6 @@
 #include "Network.h"
 #include "core/Config.h"
 #include "core/Logger.h"
-#include "game/Game.h"
 #include <windows.h>
 #include <winhttp.h>
 #include <algorithm>
@@ -201,7 +200,6 @@ namespace {
     HANDLE g_thread = nullptr;
     HANDLE g_wake = nullptr;
     ULONGLONG g_blockedUntil = 0;   // limite de requetes atteinte (429) : on attend
-    std::string g_localName;
 
     // GET https://api.playhive.com/<path>. Renvoie le code HTTP (0 = erreur reseau).
     int HttpGet(const std::wstring& path, std::string& body, DWORD& retryAfterSec) {
@@ -405,35 +403,5 @@ std::string Hive::MyName() {
     std::string n = s.hiveName;
     while (!n.empty() && n.back() == ' ') n.pop_back();
     while (!n.empty() && n.front() == ' ') n.erase(n.begin());
-    if (!n.empty()) return n;
-    std::lock_guard lock(g_mutex);
-    return g_localName;
-}
-
-void Hive::UpdateLocalName() {
-    static ULONGLONG last = 0;
-    const ULONGLONG now = GetTickCount64();
-    if (now - last < 1000) return;
-    last = now;
-    void* lp = Game::LocalPlayer();
-    if (!lp) return;
-    char buf[96] = "";
-    if (!Game::ReadEntityName(lp, buf, sizeof(buf)) || !buf[0]) return;
-    // Nametag : retire les codes couleur (§x) et garde le dernier mot de la 1re ligne
-    // (sur The Hive le nametag peut commencer par un rang ou un emoji).
-    std::string clean;
-    for (size_t i = 0; buf[i] && buf[i] != '\n'; ++i) {
-        const unsigned char c = static_cast<unsigned char>(buf[i]);
-        if (c == 0xC2 && static_cast<unsigned char>(buf[i + 1]) == 0xA7) { i += buf[i + 2] ? 2 : 1; continue; }   // § en UTF-8
-        if (c < 0x80) clean += static_cast<char>(c);
-    }
-    while (!clean.empty() && clean.back() == ' ') clean.pop_back();
-    std::string word = clean;
-    if (!ValidName(word)) {
-        const size_t sp = clean.find_last_of(' ');
-        word = sp == std::string::npos ? clean : clean.substr(sp + 1);
-    }
-    if (!ValidName(word)) return;
-    std::lock_guard lock(g_mutex);
-    g_localName = word;
+    return n;
 }

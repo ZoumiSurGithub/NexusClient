@@ -806,11 +806,9 @@ namespace {
     // Pseudo + jeu, partages par les deux panneaux (stats et session).
     void HiveCommon(Settings& s) {
         RowLabel("Pseudo");
-        const std::string detected = s.hiveName.empty() ? Hive::MyName() : std::string();
-        ImGui::InputTextWithHint("##hivename", detected.empty() ? "Pseudo Xbox" : detected.c_str(), &s.hiveName);
-        if (s.hiveName.empty())
-            ImGui::TextDisabled(detected.empty() ? "Vide : ton pseudo sera lu en jeu (ou tape-le ici)."
-                                                 : "Vide : pseudo détecté en jeu utilisé.");
+        ImGui::InputTextWithHint("##hivename", "Ton pseudo Xbox", &s.hiveName);
+        if (Hive::MyName().empty())
+            ImGui::TextDisabled("Tape ton pseudo Xbox pour voir tes stats.");
         RowLabel("Jeu");
         s.hiveGame = std::clamp(s.hiveGame, 0, Hive::GameCount() - 1);
         ImGui::SetNextItemWidth(-FLT_MIN);
@@ -1847,9 +1845,6 @@ void Ui::Render() {
     Hud::RenderWaypoint(open);
     Hud::RenderCooldowns(open);
     Hud::RenderServerInfo(open);
-    if ((Config::GetSettings().hiveStatsEnabled || Config::GetSettings().hiveSessionEnabled) &&
-        Config::GetSettings().hiveName.empty())
-        Hive::UpdateLocalName();   // pseudo lu sur le joueur local (au plus 1 fois/s)
     Hud::RenderHiveStats(open);
     Hud::RenderHiveSession(open);
     Hud::RenderCrosshair(open);

@@ -389,7 +389,7 @@ struct Settings {
     bool  serverInfoPlayers = true;
 
     // The Hive : stats du joueur (API publique de The Hive)
-    std::string hiveName;            // pseudo Xbox ; vide = detecte sur le joueur local
+    std::string hiveName;            // pseudo Xbox tape dans le menu (vide = rien a afficher)
     int   hiveGame = 0;              // index dans Hive::GameAt() (0 = BedWars)
     bool  hiveOnlyOnHive = true;     // n'afficher les panneaux que connecte a The Hive
     bool  hiveStatsEnabled = false;

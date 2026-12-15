@@ -58,7 +58,7 @@ namespace Hive {
     void ResetSession();
 
     bool OnHive();               // connecte a The Hive (adresse *.hivebedrock.network)
-    // Pseudo a utiliser : celui des reglages, sinon celui lu sur le joueur local (nametag).
+    // Pseudo a utiliser : celui tape dans les reglages (espaces de bord retires).
+    // Volontairement pas de detection en jeu : ces modules ne touchent jamais la memoire du jeu.
     std::string MyName();
-    void UpdateLocalName();      // thread de rendu, chaque image (lecture limitee a 1 fois/s)
 }
