@@ -982,12 +982,12 @@ static void DrawUi(App& app) {
         }
         dl->AddRect(a, b, IM_COL32(255, 255, 255, enabled ? (int)(40 + 50 * hv) : 20), 12.f, 0, 1.f);
         const char* big = busy ? "PATIENTE\xE2\x80\xA6" : needInstall ? "INSTALLER" : "JOUER";
-        const char* small = busy ? "opération en cours" : needInstall ? "puis jouer" : willInject ? "avec Nexus" : "Minecraft seul";
-        const ImVec2 bs = Measure(g_fTitle, big), ss = Measure(g_fBody, small);
+        const char* subl = busy ? "opération en cours" : needInstall ? "puis jouer" : willInject ? "avec Nexus" : "Minecraft seul";
+        const ImVec2 bs = Measure(g_fTitle, big), ss = Measure(g_fBody, subl);
         const float th = bs.y + ss.y - 4.f, ty = (a.y + b.y - th) * 0.5f;
         const ImU32 tc = enabled ? IM_COL32_WHITE : IM_COL32(200, 198, 215, 200);
         Text(dl, g_fTitle, ImVec2((a.x + b.x - bs.x) * 0.5f, ty - 1.f), tc, big);
-        Text(dl, g_fBody, ImVec2((a.x + b.x - ss.x) * 0.5f, ty + bs.y - 5.f), WithAlpha(tc, 0.78f), small);
+        Text(dl, g_fBody, ImVec2((a.x + b.x - ss.x) * 0.5f, ty + bs.y - 5.f), WithAlpha(tc, 0.78f), subl);
         if (pressed && enabled) startLaunch(L"");
     }
 
