@@ -9,12 +9,15 @@ namespace Credits {
         const char* name;   // nom affiche
         const char* role;   // role en quelques mots
         const char* what;   // ce qu'il a apporte
+        const char* url;    // lien ouvert au clic (GitHub, site...)
     };
+    constexpr const char* kRepoUrl = "https://github.com/ZoumiSurGithub/NexusClient";
+    constexpr const char* kSiteUrl = "https://nexusmcbe.net";
     // Dans l'ordre d'affichage.
     constexpr Person kPeople[] = {
-        { "Zoumi",              "Créateur",   "Idée, direction, signatures du jeu et tests" },
-        { "Claude (Anthropic)", "Code",       "Launcher, DLL, menu et modules" },
-        { "OnixClient",         "Versions",   "Liste des versions et paquets de Minecraft" },
+        { "Zoumi",              "Créateur",   "Idée, direction, signatures du jeu et tests", "https://github.com/ZoumiSurGithub" },
+        { "Claude (Anthropic)", "Code",       "Launcher, DLL, menu et modules",              "https://claude.ai" },
+        { "OnixClient",         "Versions",   "Liste des versions et paquets de Minecraft",  "https://github.com/OnixClient/onix_compatible_appx" },
     };
     constexpr int kPeopleCount = (int)(sizeof(kPeople) / sizeof(kPeople[0]));
 }

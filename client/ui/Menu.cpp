@@ -1424,9 +1424,13 @@ namespace {
             for (int i = 0; i < Credits::kPeopleCount; ++i) {
                 const Credits::Person& pp = Credits::kPeople[i];
                 RowLabel(pp.role);
-                ImGui::TextUnformatted(pp.name);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", pp.what);
+                if (ImGui::TextLink(pp.name)) ShellExecuteA(nullptr, "open", pp.url, nullptr, nullptr, SW_SHOWNORMAL);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", pp.what, pp.url);
             }
+            ImGui::Dummy({ 0.f, 2.f });
+            if (ImGui::TextLink("GitHub de Nexus")) ShellExecuteA(nullptr, "open", Credits::kRepoUrl, nullptr, nullptr, SW_SHOWNORMAL);
+            ImGui::SameLine(0.f, 16.f);
+            if (ImGui::TextLink("nexusmcbe.net")) ShellExecuteA(nullptr, "open", Credits::kSiteUrl, nullptr, nullptr, SW_SHOWNORMAL);
         }
         EndCard();
     }

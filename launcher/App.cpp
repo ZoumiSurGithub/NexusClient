@@ -3,6 +3,7 @@
 // et lancement (injection si un client existe pour la version, sinon Minecraft seul).
 #include <windows.h>
 #include <windowsx.h>
+#include <shellapi.h>   // ShellExecuteW (liens des credits)
 #include <d3d11.h>
 #include <dxgi1_3.h>
 #include <dwmapi.h>
@@ -79,6 +80,15 @@ static const LogoTex& GetLogo(const std::wstring& path) {
     t.srv = made.srv; t.w = made.w; t.h = made.h;
     stbi_image_free(data);
     return t;
+}
+
+// Ouvre un lien (UTF-8) dans le navigateur par defaut.
+static void OpenUrl(const char* url) {
+    if (!url || !*url) return;
+    const int n = MultiByteToWideChar(CP_UTF8, 0, url, -1, nullptr, 0);
+    std::wstring w(n > 0 ? n : 0, L'\0');
+    if (n > 0) MultiByteToWideChar(CP_UTF8, 0, url, -1, w.data(), n);
+    ShellExecuteW(nullptr, L"open", w.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -792,6 +802,15 @@ static void SettingsPage(App& app) {
     Text(dl, g_fBody, ImVec2(p.x + pad + 44.f, p.y + headH * 0.5f + 2.f), kTextDim,
          ("Launcher v" + Narrow(NEXUS_VERSION_W) + "  \xE2\x80\xA2  client Minecraft Bedrock").c_str());
     dl->AddLine(ImVec2(p.x + pad, p.y + headH - 0.5f), ImVec2(p.x + W - pad, p.y + headH - 0.5f), kLine);
+    {   // boutons de liens a droite de l'en-tete
+        const ImVec2 bs(118.f, 34.f);
+        ImGui::SetCursorScreenPos(ImVec2(p.x + W - pad - bs.x * 2.f - 8.f, p.y + (headH - bs.y) * 0.5f));
+        if (GhostButton("GitHub##cred", bs)) OpenUrl(Credits::kRepoUrl);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Credits::kRepoUrl);
+        ImGui::SameLine(0, 8);
+        if (GhostButton("Site web##cred", bs)) OpenUrl(Credits::kSiteUrl);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Credits::kSiteUrl);
+    }
 
     static const ImU32 kAv[][2] = { { IM_COL32(167, 139, 250, 255), IM_COL32(236, 72, 153, 255) },
                                     { IM_COL32(251, 146, 60, 255),  IM_COL32(217, 119, 87, 255) },
@@ -802,7 +821,22 @@ static void SettingsPage(App& app) {
         const Credits::Person& pp = Credits::kPeople[i];
         const ImVec2 a(p.x + pad + (i % cols) * (tw + gap), p.y + headH + pad * 0.5f + (i / cols) * (tileH + gap));
         const ImVec2 b(a.x + tw, a.y + tileH - 8.f);
-        dl->AddRectFilled(a, b, IM_COL32(255, 255, 255, 6), 10.f);
+        ImGui::SetCursorScreenPos(a);
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("##cred", ImVec2(b.x - a.x, b.y - a.y))) OpenUrl(pp.url);
+        const bool hov = ImGui::IsItemHovered();
+        const float hv = Anim(ImGui::GetItemID(), hov ? 1.f : 0.f);
+        ImGui::PopID();
+        if (hov) { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand); ImGui::SetTooltip("%s", pp.url); }
+        dl->AddRectFilled(a, b, IM_COL32(255, 255, 255, (int)(6 + 10 * hv)), 10.f);
+        if (hv > 0.01f) dl->AddRect(a, b, IM_COL32(255, 255, 255, (int)(40 * hv)), 10.f);
+        {   // petite fleche "lien externe" en haut a droite
+            const ImU32 ac = LerpCol(kTextFaint, kText, hv);
+            const ImVec2 e(b.x - 16.f, a.y + 16.f);
+            dl->AddLine(ImVec2(e.x - 6.f, e.y + 6.f), ImVec2(e.x + 1.f, e.y - 1.f), ac, 1.5f);
+            dl->AddLine(ImVec2(e.x - 4.f, e.y - 1.5f), ImVec2(e.x + 1.5f, e.y - 1.5f), ac, 1.5f);
+            dl->AddLine(ImVec2(e.x + 1.5f, e.y - 1.5f), ImVec2(e.x + 1.5f, e.y + 4.f), ac, 1.5f);
+        }
         // avatar : pastille degradee avec l'initiale
         const float r = 20.f; const ImVec2 c(a.x + 14.f + r, (a.y + b.y) * 0.5f);
         const ImU32* av = kAv[i % 4];
@@ -813,7 +847,7 @@ static void SettingsPage(App& app) {
         const ImVec2 is = Measure(g_fTitle, ini.c_str());
         Text(dl, g_fTitle, ImVec2(c.x - is.x * 0.5f, c.y - is.y * 0.5f), IM_COL32_WHITE, ini.c_str());
         // nom + role (pastille) + apport
-        const float tx = c.x + r + 14.f, maxW = b.x - tx - 12.f;
+        const float tx = c.x + r + 14.f, maxW = b.x - tx - 30.f;
         const float ny = a.y + (tileH - 8.f) * 0.5f - F(g_fSemi)->FontSize - 1.f;
         Text(dl, g_fSemi, ImVec2(tx, ny), kText, pp.name);
         const float nw = Measure(g_fSemi, pp.name).x;
