@@ -32,12 +32,15 @@ namespace GameOptions {
         bool antialiasing   = true;   // anticrenelage (MSAA) -> desactive
         bool vsync          = false;  // synchro verticale -> desactivee (debloque les FPS, peut dechirer l'image)
         int  renderDistance = 0;      // distance de rendu max en chunks (0 = ne pas toucher) ; ne fait que baisser
+        bool vibrantLight   = true;   // Graphismes eclatants alleges : ombres, reflets, brouillard volumetrique plafonnes
+        bool pack           = true;   // pack de ressources "Nexus Boost FPS" (particules decoratives retirees)
 
         bool operator==(const BoostChoices& o) const {
             return enabled == o.enabled && simpleGraphics == o.simpleGraphics && particles == o.particles &&
                    animations == o.animations && clouds == o.clouds && fancySky == o.fancySky &&
                    leaves == o.leaves && smoothLighting == o.smoothLighting && waterParticles == o.waterParticles &&
-                   antialiasing == o.antialiasing && vsync == o.vsync && renderDistance == o.renderDistance;
+                   antialiasing == o.antialiasing && vsync == o.vsync && renderDistance == o.renderDistance &&
+                   vibrantLight == o.vibrantLight && pack == o.pack;
         }
         bool operator!=(const BoostChoices& o) const { return !(*this == o); }
     };
@@ -62,6 +65,13 @@ namespace GameOptions {
     // true si toutes les valeurs voulues sont deja dans ce fichier (desired non vide).
     bool Matches(const std::filesystem::path& optionsTxt,
                  const std::vector<std::pair<std::string, std::string>>& desired);
+
+    // Pack de ressources "Nexus Boost FPS" : installe (fichiers + entree dans global_resource_packs.json)
+    // ou retire, pour le com.mojang qui contient cet options.txt. Renvoie false en cas d'erreur.
+    bool SyncPack(const std::filesystem::path& optionsTxt, bool wanted);
+    // Ajoute / retire l'entree du pack dans le texte d'un global_resource_packs.json. Renvoie le
+    // nouveau texte (identique si rien a changer). Expose pour les tests.
+    std::string EditGlobalPacks(const std::string& json, bool wanted);
 
     // true si le boost est actuellement en place dans ce fichier (sauvegarde presente).
     bool IsApplied(const std::filesystem::path& optionsTxt);
