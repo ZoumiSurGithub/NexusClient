@@ -663,15 +663,21 @@ void Hud::RenderCpsCombo(bool edit) {
     if (!BeginHudAnchored("##cpscombo", s.cpsAnchor, s.cpsMargin, s.cpsHotbarY, s.cpsX, s.cpsY, cpsScale, true, edit, s.cpsBgAlpha)) { HudEnd(); return; }
 
     // Prepare les deux lignes pour pouvoir les centrer sur la plus large.
+    // Apercu en edition (rien n'est clique) : valeurs typiques d'un combat, pas des zeros.
+    const bool demo = edit && Stats::LeftCps() == 0 && Stats::RightCps() == 0;
+    const int leftCps  = demo ? 9 : Stats::LeftCps();
+    const int rightCps = demo ? 2 : Stats::RightCps();
     char cpsSec[24] = "";
-    if (s.cpsEnabled && s.cpsShowRight) snprintf(cpsSec, sizeof(cpsSec), "| %d D", Stats::RightCps());
+    if (s.cpsEnabled && s.cpsShowRight) snprintf(cpsSec, sizeof(cpsSec), "| %d D", rightCps);
     const int combo = edit && Stats::Combo() == 0 ? 3 : Stats::Combo();   // apercu en edition
+    const int maxCombo = (edit && Stats::MaxCombo() == 0) ? 7 : Stats::MaxCombo();
     char cboSec[24] = "";
-    if (s.comboEnabled && s.comboShowMax) snprintf(cboSec, sizeof(cboSec), "(max %d)", Stats::MaxCombo());
+    if (s.comboEnabled && s.comboShowMax) snprintf(cboSec, sizeof(cboSec), "(max %d)", maxCombo);
 
     // Valeurs de reach (avec apercu en edition).
-    const float reachV  = (edit && Stats::Reach() == 0.f) ? 3.14f : Stats::Reach();
-    const float reachTV = (edit && Stats::ReachTaken() == 0.f) ? 3.14f : Stats::ReachTaken();
+    // (portee d'attaque max en survie : 3 blocs -> valeurs d'apercu sous ce plafond)
+    const float reachV  = (edit && Stats::Reach() == 0.f) ? 2.87f : Stats::Reach();
+    const float reachTV = (edit && Stats::ReachTaken() == 0.f) ? 2.64f : Stats::ReachTaken();
     auto reachLineW = [&](float v, const char* label) {
         char num[16]; snprintf(num, sizeof(num), "%.2f", v);
         return ImGui::CalcTextSize(num).x + 4.f * cpsScale + ImGui::CalcTextSize(label).x;
@@ -679,13 +685,13 @@ void Hud::RenderCpsCombo(bool edit) {
 
     // Largeur cible = la plus large des lignes affichees (toutes centrees dessus).
     float targetW = 0.f;
-    if (s.cpsEnabled)        targetW = (std::max)(targetW, StatLineWidth(Stats::LeftCps(), "CPS", cpsSec, cpsScale));
+    if (s.cpsEnabled)        targetW = (std::max)(targetW, StatLineWidth(leftCps, "CPS", cpsSec, cpsScale));
     if (s.comboEnabled)      targetW = (std::max)(targetW, StatLineWidth(combo, combo > 1 ? "combo" : "coup", cboSec, cpsScale));
     if (s.reachEnabled)      targetW = (std::max)(targetW, reachLineW(reachV, "blocs"));
     if (s.reachTakenEnabled) targetW = (std::max)(targetW, reachLineW(reachTV, "blocs reçus"));
 
     if (s.cpsEnabled)
-        DrawStat(Stats::LeftCps(), true, "CPS", cpsSec, cpsScale, targetW);
+        DrawStat(leftCps, true, "CPS", cpsSec, cpsScale, targetW);
     if (s.comboEnabled)
         DrawStat(combo, true, combo > 1 ? "combo" : "coup", cboSec, cpsScale, targetW);
     auto drawReach = [&](float v, const char* label) {
@@ -731,7 +737,7 @@ void Hud::RenderCompass(bool edit) {
 
     float ex, ey, ez, pitch, yaw;
     const bool haveCam = GetCamera(ex, ey, ez, pitch, yaw);
-    if (!haveCam) { if (!edit) return; yaw = 35.f; }   // apercu en edition (hors partie)
+    if (!haveCam) { if (!edit) return; yaw = 200.f; }   // apercu en edition : meme cap que Coordonnees et Mini-map
 
     const float W = (std::max)(120.f, s.compassWidth) * scale;
     const float H = 44.f * scale;   // + de hauteur : fleche en haut, degres en bas
@@ -924,7 +930,8 @@ void Hud::RenderMinimap(bool edit) {
     float ex, ey, ez, pitch, yaw;
     const bool haveCam = GetCamera(ex, ey, ez, pitch, yaw);
     if (!haveCam && !edit) return;
-    if (!haveCam) { ex = ey = ez = 0.f; yaw = 0.f; }   // apercu en edition (hors partie)
+    // Apercu en edition (hors partie) : memes coordonnees que l'apercu du module Coordonnees.
+    if (!haveCam) { ex = 128.4f; ey = 65.62f; ez = -342.7f; yaw = 200.f; }
 
     // --- Stabilisation du centre et du cap (anti-tremblement) ---
     // La position de l'oeil est interpolee et, sur serveur, recoit des micro-corrections : utilisee
@@ -952,7 +959,7 @@ void Hud::RenderMinimap(bool edit) {
 
     const float SZ = (std::max)(90.f, s.minimapSize) * scale;
     const bool circle = s.minimapCircle;
-    const float coordH = (s.minimapCoords && haveCam) ? 16.f * scale : 0.f;
+    const float coordH = s.minimapCoords ? 16.f * scale : 0.f;   // apercu compris (memes dimensions qu'en jeu)
 
     if (!BeginHudAnchored("##minimap", s.minimapAnchor, s.minimapMargin, s.minimapHotbarY,
                           s.minimapX, s.minimapY, scale, false, edit, s.minimapBgAlpha)) { HudEnd(); return; }
@@ -1142,11 +1149,62 @@ void Hud::RenderMinimap(bool edit) {
             }
         }
     } else {
-        // Apercu en edition hors partie : texte centre.
-        const char* t = "Mini-map";
-        ImVec2 ts = font->CalcTextSizeA(13.f * scale, FLT_MAX, 0.f, t);
-        dl->AddText(font, 13.f * scale, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f),
-                    IM_COL32(255, 255, 255, 140), t);
+        // Apercu en edition hors partie : un petit paysage invente (herbe, lac, plage, arbres,
+        // chemin) dessine comme le vrai terrain, + quelques marqueurs, pour voir la carte
+        // telle qu'elle sera en partie (et pas un cadre vide).
+        const int exi = (int)floorf(ex), ezi = (int)floorf(ez);
+        auto hash = [](int x, int z) { unsigned h = (unsigned)x * 73856093u ^ (unsigned)z * 19349663u; h ^= h >> 13; h *= 0x5bd1e995u; return h ^ (h >> 15); };
+        auto relief = [](int x, int z) {   // -2..2 environ, varie doucement
+            return sinf(x * 0.21f) + cosf(z * 0.17f) + 0.5f * sinf((x + z) * 0.33f);
+        };
+        auto isTree = [&](int x, int z) {   // feuillage en croix autour de troncs rares
+            static const int kOff[5][2] = { { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+            for (const auto& o : kOff)
+                if (hash(x + o[0], z + o[1]) % 53u == 0u && relief(x + o[0], z + o[1]) > -0.9f) return true;
+            return false;
+        };
+        const int sampR = Rs + 2;
+        for (int dz = -sampR; dz <= sampR; ++dz) {
+            for (int dx = -sampR; dx <= sampR; ++dx) {
+                const int wx = exi + dx, wz = ezi + dz;
+                float mx, my; toMap((float)wx + 0.5f - ex, (float)wz + 0.5f - ez, mx, my);
+                const float px = c.x + mx * blockPx, py = c.y + my * blockPx;
+                if (!inShape(px, py)) continue;
+                const float n = relief(wx, wz);
+                ImU32 col;
+                if (n < -1.45f)                   col = IM_COL32(51, 91, 197, 255);    // eau
+                else if (n < -1.2f)               col = IM_COL32(219, 207, 163, 255);  // sable
+                else if (wz == ezi + 3 || wz == ezi + 4) col = IM_COL32(148, 122, 65, 255);  // chemin
+                else if (isTree(wx, wz))          col = IM_COL32(56, 104, 38, 255);    // feuilles
+                else {                                                                 // herbe ombree
+                    const float sh = 0.9f + 0.12f * (n - relief(wx - 1, wz - 1));
+                    const int k = (int)(hash(wx, wz) % 9u) - 4;                        // grain
+                    col = IM_COL32((int)((96 + k) * sh), (int)((158 + k) * sh), (int)((58 + k) * sh), 255);
+                }
+                dl->AddRectFilled(ImVec2(px - cellHalf, py - cellHalf), ImVec2(px + cellHalf, py + cellHalf), col);
+            }
+        }
+        // Marqueurs d'exemple (memes regles d'affichage qu'en partie).
+        if (s.minimapEntities && Network::SoloFeaturesAllowed()) {
+            struct Demo { float dx, dz; int cat; bool player; const char* type; };
+            const Demo demos[] = { { 6.f, -7.f, 2, false, "cow" }, { -9.f, 4.f, 3, false, "zombie" }, { 4.f, 9.f, 1, true, "" } };
+            const float dotR = (std::max)(2.2f, 2.6f * scale);
+            for (const Demo& d : demos) {
+                if (d.player ? !s.minimapPlayers : (d.cat == 2 ? !s.minimapAnimals : !s.minimapMonsters)) continue;
+                if (fabsf(d.dx) > Rs || fabsf(d.dz) > Rs) continue;
+                float mx, my; toMap(d.dx, d.dz, mx, my);
+                const float px = c.x + mx * blockPx, py = c.y + my * blockPx;
+                if (s.minimapHeads) {
+                    DrawFace(dl, px, py, (d.player ? 6.2f : 5.8f) * scale, PickFace(d.type, d.cat, d.player));
+                } else {
+                    const ImU32 col = d.player ? IM_COL32(255, 255, 255, 255)
+                                    : d.cat == 3 ? IM_COL32(239, 83, 80, 255) : IM_COL32(118, 209, 110, 255);
+                    const float r = dotR + (d.player ? 0.8f : 0.f);
+                    dl->AddCircleFilled(ImVec2(px, py), r, col, 8);
+                    dl->AddCircle(ImVec2(px, py), r, IM_COL32(0, 0, 0, 170), 8, 1.f);
+                }
+            }
+        }
     }
 
     dl->PopClipRect();   // fleche, N et bordure dessines PAR-DESSUS le masque (toujours lisibles)
@@ -1193,7 +1251,7 @@ void Hud::RenderMinimap(bool edit) {
     }
 
     // --- Coordonnees X Y Z sous la carte ---
-    if (s.minimapCoords && haveCam) {
+    if (s.minimapCoords) {
         char buf[64];
         snprintf(buf, sizeof(buf), "X: %d  Y: %d  Z: %d", (int)floorf(ex), (int)floorf(ey), (int)floorf(ez));
         const float fs = 11.f * scale;
