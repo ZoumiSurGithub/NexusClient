@@ -13,6 +13,7 @@ namespace Credits {
     };
     constexpr const char* kRepoUrl = "https://github.com/ZoumiSurGithub/NexusClient";
     constexpr const char* kSiteUrl = "https://nexusmcbe.net";
+    constexpr const char* kDiscordUrl = "https://discord.gg/9Z5tJ7vBaf";
     // Dans l'ordre d'affichage.
     constexpr Person kPeople[] = {
         { "Zoumi",              "Créateur",   "Idée, direction, signatures du jeu et tests", "https://github.com/ZoumiSurGithub" },
