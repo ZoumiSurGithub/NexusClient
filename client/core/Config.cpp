@@ -359,7 +359,9 @@ void Config::LoadSettings() {
     s.chatOverlay    = ReadInt(f_, L"chat", L"overlay", s.chatOverlay) != 0;
     s.chatOverlaySide = static_cast<int>(ReadInt(f_, L"chat", L"overlay_side", s.chatOverlaySide));
     s.chatOverlayBottom = ReadFloat(f_, L"chat", L"overlay_bottom", s.chatOverlayBottom);
-    s.menuBlockMode  = static_cast<int>(ReadInt(f_, L"ui", L"menu_block_mode", s.menuBlockMode));
+    // Le jeu est TOUJOURS bloque quand le menu est ouvert (demande de Zoumi, dec. 2026) :
+    // l'ancien choix "Desactive" (2) laissait passer clics et touches au jeu. On l'ignore.
+    s.menuBlockMode  = 0;
     s.accent[0]      = ReadFloat(f_, L"ui", L"accent_r", s.accent[0]);
     s.accent[1]      = ReadFloat(f_, L"ui", L"accent_g", s.accent[1]);
     s.accent[2]      = ReadFloat(f_, L"ui", L"accent_b", s.accent[2]);
