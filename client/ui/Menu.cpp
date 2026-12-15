@@ -2205,7 +2205,8 @@ namespace {
             // Interrupteur (ou fleche si le module n'en a pas)
             if (m.toggle) {
                 ImGui::SetCursorScreenPos({ p.x + w - swW - S(12.f), p.y + (rowH - ImGui::GetFrameHeight() * 0.82f) * 0.5f });
-                ToggleSwitch("##sw", m.toggle(s), avail);
+                // Activer un module affiche aussitot ses options dans le panneau de droite.
+                if (ToggleSwitch("##sw", m.toggle(s), avail) && *m.toggle(s)) g_sel = i;
             } else {
                 const ImVec2 c(p.x + w - S(22.f), p.y + rowH * 0.5f);
                 dl->AddLine(c + ImVec2(-3, -5), c + ImVec2(2, 0), U32(kTextDim), 1.8f);
@@ -2238,6 +2239,9 @@ namespace {
             ImGui::GetWindowDrawList()->AddLine(wp, { wp.x, wp.y + ImGui::GetWindowHeight() }, IM_COL32(255, 255, 255, 12), 1.f);
         }
         if (g_sel < 0 || g_sel >= kModuleCount) g_sel = 0;
+        // Nouveau module affiche : on repart du haut de ses options.
+        static int s_shownSel = -1;
+        if (s_shownSel != g_sel) { ImGui::SetScrollY(0.f); s_shownSel = g_sel; }
         const ModuleEntry& m = kModules[g_sel];
         const bool avail = !m.available || m.available();
         const bool on = IsOn(m, s);
