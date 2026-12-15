@@ -96,6 +96,10 @@ namespace {
             // Le clavier arrive par le hook bas-niveau de FocusGrab (Bedrock = Raw Input
             // NOLEGACY : aucune fenetre ne recoit WM_KEYDOWN/WM_CHAR). Ici on ne relaie
             // que la souris et on empeche le jeu de recevoir quoi que ce soit.
+            // Messages "pointeur" (souris/tactile/stylet, si le jeu les a actives) : jamais au jeu.
+            // DefWindowProc les reconvertit en WM_LBUTTONDOWN... qui repassent ici pour ImGui.
+            if (msg >= 0x0245 /*WM_POINTERUPDATE*/ && msg <= 0x0251 /*WM_POINTERROUTEDTO*/)
+                return DefWindowProcW(hwnd, msg, wp, lp);
             QueueForImGui(hwnd, msg, wp, lp);
             if (IsInputMessage(msg)) return 0;
         }

@@ -1345,57 +1345,12 @@ namespace {
 
         // --- Comportement du menu ----------------------------------------------------
         if (BeginCard("##behavior", "Comportement du menu", "Comment le jeu est bloqué quand le menu est ouvert.")) {
-            ImGui::Dummy({ 0.f, 2.f });
-            RowLabel("Blocage du jeu");
-
-            // Deux choix : Discret (recommande, en dore) et Desactive. menuBlockMode : 0 = discret, 2 = desactive.
-            const ImVec4 gold(1.00f, 0.78f, 0.28f, 1.f), goldHi(1.00f, 0.85f, 0.42f, 1.f);
-            const bool discret = s.menuBlockMode != 2;
-            const float totalW = ImGui::GetContentRegionAvail().x;
-            const float gap = 6.f, h = ImGui::GetFrameHeight();
-            const float cellW = (totalW - gap) / 2.f;
-            const ImVec2 start = ImGui::GetCursorScreenPos();
-
-            ImGui::SetCursorScreenPos(start);
-            ImGui::PushStyleColor(ImGuiCol_Button, discret ? gold : kFrame);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, discret ? goldHi : kFrameHov);
-            ImGui::PushStyleColor(ImGuiCol_Text, discret ? ImVec4(0.12f, 0.08f, 0.02f, 1.f) : kText);
-            if (ImGui::Button("Discret", { cellW, h })) s.menuBlockMode = 0;
-            ImGui::PopStyleColor(3);
-            const ImVec2 dMin = ImGui::GetItemRectMin(), dMax = ImGui::GetItemRectMax();
-
-            ImGui::SetCursorScreenPos({ start.x + cellW + gap, start.y });
-            ImGui::PushStyleColor(ImGuiCol_Button, !discret ? ImVec4(0.55f, 0.18f, 0.20f, 1.f) : kFrame);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, !discret ? ImVec4(0.68f, 0.22f, 0.24f, 1.f) : kFrameHov);
-            if (ImGui::Button("Désactivé", { cellW, h })) s.menuBlockMode = 2;
-            ImGui::PopStyleColor(2);
-
-            ImGui::SetCursorScreenPos(start);
-            ImGui::Dummy({ totalW, h });
-
-            // Petit badge "recommandé" en haut a droite du bouton Discret, qui pulse (grandit/retrecit).
-            {
-                ImDrawList* dl = ImGui::GetWindowDrawList();
-                const char* tag = "RECOMMANDÉ";
-                const float pulse = FpsBoost::ReducedFx() ? 0.5f
-                                  : 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 3.0f);
-                const float fs = ImGui::GetFontSize() * 0.58f * (1.0f + 0.14f * pulse);
-                const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0.f, tag);
-                const float padx = 5.f, pady = 2.f;
-                // En haut a gauche, debordant nettement du bouton (coin).
-                const ImVec2 bmin(dMin.x - 12.f, dMin.y - 11.f);
-                const ImVec2 bmax(bmin.x + ts.x + padx * 2.f, bmin.y + ts.y + pady * 2.f);
-                const int bgA = 170 + static_cast<int>(70 * pulse);
-                dl->AddRectFilled(bmin, bmax, IM_COL32(28, 18, 4, bgA), (ts.y + pady * 2.f) * 0.5f);
-                dl->AddText(ImGui::GetFont(), fs, { bmin.x + padx, bmin.y + pady }, IM_COL32(255, 224, 130, 255), tag);
-            }
-
+            // Plus de choix ici : le jeu est toujours bloque quand le menu est ouvert
+            // (l'option "Desactive" laissait le jeu recevoir les clics et les touches).
             ImGui::Dummy({ 0.f, 2.f });
             ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
             ImGui::PushTextWrapPos(0.f);
-            ImGui::TextUnformatted(discret
-                ? "Caméra, clics et touches bloqués dans le menu, sans mettre le jeu en pause."
-                : "Le jeu continue de recevoir la souris et le clavier dans le menu (déconseillé).");
+            ImGui::TextUnformatted("Caméra, clics et touches sont bloqués pour le jeu tant que le menu est ouvert, sans le mettre en pause.");
             ImGui::PopTextWrapPos();
             ImGui::PopStyleColor();
 
