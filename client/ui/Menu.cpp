@@ -2265,7 +2265,11 @@ namespace {
         dl->AddText(ImGui::GetFont(), fs, { at.x + S(5.f), at.y + S(2.f) }, fg, txt);
         at.x = p1.x + S(6.f);
     }
+    // Modules de Nexus Network, le serveur partenaire du client : badge PARTNER
+    bool IsPartner(const ModuleEntry& m) { return m.icon == IcNexus; }
+
     void ModuleBadges(ImDrawList* dl, ImVec2 at, const ModuleEntry& m) {
+        if (IsPartner(m)) Badge(dl, at, "PARTNER", IM_COL32(255, 196, 60, 48), IM_COL32(255, 210, 110, 255));
         if (m.perf >= 2)      Badge(dl, at, "LOURD", IM_COL32(220, 70, 70, 55),  IM_COL32(255, 150, 150, 255));
         else if (m.perf == 1) Badge(dl, at, "MOYEN", IM_COL32(230, 170, 60, 50), IM_COL32(255, 212, 130, 255));
         if (m.solo) {
@@ -2600,7 +2604,7 @@ namespace {
         ImGui::PopTextWrapPos();
         if (TitleFontCur()) ImGui::PopFont();
         const ImVec2 badgeAt(ImGui::GetCursorScreenPos().x, ImGui::GetCursorScreenPos().y + 1.f);
-        if (m.perf || m.solo) { ModuleBadges(dl, badgeAt, m); ImGui::Dummy({ 0.f, ImGui::GetFontSize() * 0.62f + S(6.f) }); }
+        if (m.perf || m.solo || IsPartner(m)) { ModuleBadges(dl, badgeAt, m); ImGui::Dummy({ 0.f, ImGui::GetFontSize() * 0.62f + S(6.f) }); }
         ImGui::EndGroup();
         if (m.toggle) {
             const ImVec2 back = ImGui::GetCursorScreenPos();
