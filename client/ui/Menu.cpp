@@ -2182,6 +2182,38 @@ namespace {
     char g_search[96] = "";
     bool g_focusSearch = false;
     bool g_recenter = false;        // replacer le menu au centre a la prochaine ouverture
+    bool g_scrollToSel = false;     // faire defiler la liste jusqu'au module selectionne
+
+    // Clic sur un element du HUD (apercu, menu ouvert) -> afficher les options de son module.
+    // Fenetre de HUD (Hud*.cpp) -> id du module dans kModules.
+    void OpenModuleClickedInHud() {
+        const std::string win = Hud::TakeClicked();
+        if (win.empty()) return;
+        static const struct { const char* window; const char* module; } kHudToModule[] = {
+            { "##armor", "armor" },         { "##fps", "fps" },               { "##cpscombo", "cps" },
+            { "##zoomind", "zoom" },        { "##compass", "compass" },       { "##minimap", "minimap" },
+            { "##coords", "coords" },       { "##keys", "keys" },             { "##clock", "clock" },
+            { "##speed", "speed" },         { "##waypoint", "waypoints" },    { "##cooldowns", "cooldown" },
+            { "##serverinfo", "server" },   { "##itemcount", "itemcount" },   { "##sessionstats", "stats" },
+            { "##stopwatch", "stopwatch" }, { "##modulelist", "modlist" },    { "##hivestats", "hive" },
+            { "##hivesession", "hivesess" },{ "##nexusstats", "nexus" },      { "##nexusmatch", "nexusmatch" },
+            { "##nexusmap", "nexusmap" },
+        };
+        const char* id = nullptr;
+        for (const auto& e : kHudToModule) if (win == e.window) { id = e.module; break; }
+        if (!id) return;
+        for (int k = 0; k < kModuleCount; ++k) {
+            if (std::strcmp(kModules[k].id, id) != 0) continue;
+            g_sel = k;
+            g_search[0] = '\0';
+            // Reste sur "Tous" si on y est ; sinon ouvre la categorie du module (HUD, Monde...).
+            if (kCats[g_cat].module != -1)
+                for (int c = 0; c < IM_ARRAYSIZE(kCats); ++c)
+                    if (kCats[c].module == kModules[k].cat) { g_cat = c; break; }
+            g_scrollToSel = true;
+            return;
+        }
+    }
 
     constexpr float kSidebarW = 210.f, kTopH = 64.f, kDetailW = 420.f;
     const ImVec4 kPanel(0.082f, 0.071f, 0.120f, 1.00f);   // fond du panneau de reglages
@@ -2483,6 +2515,7 @@ namespace {
 
             ImGui::PushID(i);
             if (ImGui::InvisibleButton("##row", { w - swW - S(20.f), rowH })) g_sel = i;
+            if (g_scrollToSel && i == g_sel) { ImGui::SetScrollHereY(0.5f); g_scrollToSel = false; }
             const bool hov = ImGui::IsItemHovered();
             if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
@@ -2616,6 +2649,7 @@ namespace {
 
 void Menu::Render() {
     Settings& s = Config::GetSettings();
+    OpenModuleClickedInHud();   // clic sur un element du HUD -> ses options
     const bool detached = DetachedMenu::InDetachedWindow();
     ImGuiIO& io = ImGui::GetIO();
     const ImVec2 display = io.DisplaySize;

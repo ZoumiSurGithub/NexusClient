@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 struct ImFont;
 struct ImVec4;
 
@@ -60,6 +62,9 @@ namespace Hud {
     void RenderModuleList(bool editMode); // liste des modules actifs
     bool IsDragging();        // un element du HUD est en train d'etre deplace (menu ouvert)
     void ResetDrag();
+    // Element du HUD clique (sans glisser) depuis la derniere lecture, ex. "##fps" ; vide sinon.
+    // Le menu s'en sert pour afficher les options du module correspondant.
+    std::string TakeClicked();
 }
 
 namespace Menu {

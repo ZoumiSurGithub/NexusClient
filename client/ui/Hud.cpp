@@ -316,13 +316,37 @@ namespace {
         if (nx != wp.x || ny != wp.y) ImGui::SetWindowPos(ImVec2(nx, ny));
     }
 
+    // Clic (sans glisser) sur un element du HUD en edition -> le menu ouvre ses reglages.
+    std::string g_pressId;      // fenetre de HUD sous la souris au moment de l'appui
+    std::string g_clickedId;    // fenetre cliquee, en attente d'etre lue par le menu
+    std::string g_hoverId;      // fenetre survolee (pour l'info-bulle) et depuis quand
+    double      g_hoverSince = 0.0;
+
     // Glisser une fenetre de HUD en edition -> position libre, et memorise sa position.
-    void HudDragToFree(int* anchor, float& x, float& y, bool edit) {
+    // Un simple clic (relache sans avoir bouge) demande au menu d'afficher ses options.
+    void HudDragToFree(const char* id, int* anchor, float& x, float& y, bool edit) {
         if (!edit) return;
-        if (ImGui::IsWindowHovered() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+        const bool hovered = ImGui::IsWindowHovered();
+        if (hovered && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
             g_dragging = true; if (anchor) *anchor = 0;
         }
         if (!anchor || *anchor == 0) { const ImVec2 p = ImGui::GetWindowPos(); x = p.x; y = p.y; }
+
+        const ImGuiIO& io = ImGui::GetIO();
+        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) g_pressId = id;
+        if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && g_pressId == id) {
+            const float th = io.MouseDragThreshold;
+            if (hovered && io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < th * th) g_clickedId = id;
+            g_pressId.clear();
+        }
+        // Info-bulle apres un court survol (pas pendant un deplacement).
+        if (hovered && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            if (g_hoverId != id) { g_hoverId = id; g_hoverSince = ImGui::GetTime(); }
+            else if (ImGui::GetTime() - g_hoverSince > 0.6)
+                ImGui::SetTooltip("Clic : réglages   ·   Glisser : déplacer");
+        } else if (g_hoverId == id) {
+            g_hoverId.clear();
+        }
     }
 
     // Positionne et ouvre un element de HUD (ancres + hotbar, aperçu live). Utilise par FPS, CPS, Zoom.
@@ -359,7 +383,7 @@ namespace {
             ImGui::SetWindowFontScale(scale);
             g_hudSize[id] = ImGui::GetWindowSize();   // pour borner la position a l'image suivante
             HudClampToScreen();
-            HudDragToFree(&anchor, x, y, edit);
+            HudDragToFree(id, &anchor, x, y, edit);
         }
         return open;
     }
@@ -389,7 +413,7 @@ namespace {
         ImGui::PopStyleColor();
         ImGui::PopStyleVar(2);
 
-        if (open) { g_hudSize[id] = ImGui::GetWindowSize(); HudClampToScreen(); HudDragToFree(anchor, x, y, edit); }
+        if (open) { g_hudSize[id] = ImGui::GetWindowSize(); HudClampToScreen(); HudDragToFree(id, anchor, x, y, edit); }
         return open;
     }
 
@@ -399,6 +423,7 @@ namespace {
 
 bool Hud::IsDragging() { return g_dragging; }
 void Hud::ResetDrag() { g_dragging = false; }   // appele en debut d'image
+std::string Hud::TakeClicked() { std::string r; r.swap(g_clickedId); return r; }
 
 void Hud::RenderArmor(bool edit) {
     Settings& s = Config::GetSettings();
