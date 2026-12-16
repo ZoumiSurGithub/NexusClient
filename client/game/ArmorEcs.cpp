@@ -5,11 +5,31 @@
 #include <cstdint>
 #include <string>
 #include <cstring>
+#include <windows.h>
+
+// Bornes de l'image du jeu (l'exe dans lequel la DLL est injectee).
+bool nx::ecs::InGameImage(const void* p) {
+    static uintptr_t base = 0, end = 0;
+    if (!base) {
+        const uintptr_t b = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+        const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(b);
+        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(b + dos->e_lfanew);
+        end = b + nt->OptionalHeader.SizeOfImage;
+        base = b;
+    }
+    const uintptr_t a = reinterpret_cast<uintptr_t>(p);
+    return a >= base && a < end;
+}
 
 namespace {
+    // Appel virtuel d'un objet du jeu, seulement si sa vtable et la fonction visee sont dans
+    // le code du jeu. Un objet libere (changement de serveur, joueur detruit) a une vtable
+    // ecrasee : on renvoie alors R{} au lieu de sauter n'importe ou.
     template<typename R, typename... A>
     R callV(void* self, int index, A... args) {
+        if (!self || index < 0) return R{};
         auto vt = *reinterpret_cast<void***>(self);
+        if (!nx::ecs::InGameImage(vt) || !nx::ecs::InGameImage(vt[index])) return R{};
         return reinterpret_cast<R(__fastcall*)(void*, A...)>(vt[index])(self, args...);
     }
 

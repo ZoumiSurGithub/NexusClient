@@ -35,6 +35,11 @@ void Session::Update() {
     }
 
     // Mort : la vie passe de > 0 a 0 (on garde la derniere position connue vivante).
+    // 4 fois par seconde suffit (lire la vie parcourt tout le registre ECS du joueur).
+    static unsigned long long s_hpAt = 0;
+    const unsigned long long now = GetTickCount64();
+    if (now - s_hpAt < 250) return;
+    s_hpAt = now;
     float hp = 0.f, maxHp = 0.f;
     if (!Game::ReadHealth(lp, hp, maxHp)) return;
     if (hp > 0.f) {
