@@ -142,7 +142,7 @@ namespace {
                 if (!me.empty()) {
                     const NexusNet::Player p = NexusNet::GetPlayer(me, 30000);
                     const NexusNet::Match& m = p.match;
-                    if (p.state == NexusNet::State::Ok && m.present) {
+                    if (p.InMatch()) {
                         a.state = m.gameName.empty() ? m.game : m.gameName;
                         if (m.state == "waiting")                       a.state += " · en attente";
                         else if (m.alive >= 0 && m.total > 0 && m.meAlive) a.state += " · " + std::to_string(m.alive) + "/" + std::to_string(m.total) + " en vie";

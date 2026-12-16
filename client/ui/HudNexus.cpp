@@ -118,6 +118,10 @@ namespace {
             NexusNet::Player cached = NexusNet::GetPlayer(name, 0);
             const unsigned age = cached.match.Live() ? kLiveRefreshMs : (on ? kIdleRefreshMs : kStatsRefreshMs);
             p = NexusNet::GetPlayer(name, age);
+            // Retour au lobby : la partie n'est plus la tienne, meme si l'API la donne encore
+            if (p.match.present && !p.InMatch()) p.match = {};
+            // Reponse trop vieille (plus de reseau) : on ne montre pas une partie figee
+            if (p.match.present && p.fetchedAt && GetTickCount64() - p.fetchedAt > 30000) p.match = {};
         }
         if (edit && (p.state != NexusNet::State::Ok || !p.match.present)) { p = DemoPlayer(); demo = true; }
         return p;

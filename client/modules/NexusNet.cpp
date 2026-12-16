@@ -405,7 +405,7 @@ namespace {
     void Store(T& dst, Slot& slot, const Response& r, T (*parse)(const Fields&)) {   // g_mutex tenu
         slot.loading = false;
         slot.fetchedAt = GetTickCount64();
-        if (r.code == 304) return;                          // rien n'a change
+        if (r.code == 304) { dst.fetchedAt = slot.fetchedAt; return; }   // rien n'a change (mais confirme)
         if (r.code == 200) {
             dst = parse(ParseText(r.body));
             dst.fetchedAt = slot.fetchedAt;

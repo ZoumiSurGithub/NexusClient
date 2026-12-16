@@ -81,6 +81,16 @@ namespace NexusNet {
         BrStats br;
         Match match;
         unsigned long long fetchedAt = 0;
+        // Vraiment dans cette partie ? L'API peut garder "match" un moment apres ton depart
+        // (retour au lobby) : on compare alors le serveur ou le jeu ou tu es maintenant.
+        bool InMatch() const {
+            if (state != State::Ok || !match.present) return false;
+            if (!online) return false;
+            const bool sameServer = !server.empty() && !match.server.empty() && server == match.server;
+            const bool sameGame = !game.empty() && !match.game.empty() && game == match.game;
+            const bool unknown = server.empty() && game.empty();
+            return sameServer || sameGame || unknown;
+        }
     };
 
     // ---- /leaderboard/{jeu}/{stat} ------------------------------------------------------
