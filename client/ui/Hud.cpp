@@ -9,6 +9,7 @@
 #include "modules/Zoom.h"
 #include "modules/Screenshot.h"
 #include "modules/FpsBoost.h"
+#include "modules/NexusNet.h"
 #include <windows.h>
 #include <imgui.h>
 #include <cstdio>
@@ -1293,6 +1294,13 @@ void Hud::RenderWelcome() {
     char line1[160];
     std::snprintf(line1, sizeof(line1), "Bienvenue sur Nexus v%s", Credits::kVersion);
     const char* line2 = "Appuie sur INSER pour ouvrir le menu";
+    // Rappel du serveur de Nexus (desactivable : Nexus Network > Options)
+    const char* line3 = nullptr;
+    if (s.nexusPromo) {
+        const Network::ServerInfo srv = Network::GetServer();
+        if (NexusNet::OnNexus())  line3 = "Bon jeu sur Nexus Network !";
+        else if (!srv.active)     line3 = "Viens jouer sur Nexus Network : nexusmcbe.net";
+    }
 
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
@@ -1300,10 +1308,11 @@ void Hud::RenderWelcome() {
     const ImVec2 s1 = tf ? tf->CalcTextSizeA(tf->FontSize, FLT_MAX, 0.f, line1)
                          : ImGui::CalcTextSize(line1);
     const ImVec2 s2 = ImGui::CalcTextSize(line2);
+    const ImVec2 s3 = line3 ? ImGui::CalcTextSize(line3) : ImVec2(0.f, 0.f);
 
     const float pad = 16.f, gap = 6.f;
-    const float boxW = (std::max)(s1.x, s2.x) + pad * 2.f;
-    const float boxH = s1.y + gap + s2.y + pad * 2.f;
+    const float boxW = (std::max)((std::max)(s1.x, s2.x), s3.x) + pad * 2.f;
+    const float boxH = s1.y + gap + s2.y + (line3 ? gap + s3.y : 0.f) + pad * 2.f;
     const float cx = disp.x * 0.5f;
     const float top = disp.y * 0.11f;
     const ImVec2 bmin(cx - boxW * 0.5f, top), bmax(cx + boxW * 0.5f, top + boxH);
@@ -1318,6 +1327,10 @@ void Hud::RenderWelcome() {
     else    dl->AddText(ImVec2(cx - s1.x * 0.5f, ty), acU, line1);
     ty += s1.y + gap;
     dl->AddText(ImVec2(cx - s2.x * 0.5f, ty), IM_COL32(255, 255, 255, (int)(255 * alpha)), line2);
+    if (line3) {
+        ty += s2.y + gap;
+        dl->AddText(ImVec2(cx - s3.x * 0.5f, ty), ImGui::ColorConvertFloat4ToU32(Ui::AccentColor(alpha * 0.9f)), line3);
+    }
 }
 
 // Confirmation apres une capture d'ecran : bref flash blanc facon appareil photo + toast en bas.

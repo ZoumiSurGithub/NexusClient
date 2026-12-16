@@ -414,6 +414,46 @@ struct Settings {
     float hiveSessionBgAlpha = 1.0f;
     bool  hiveSessionXp = true;      // XP gagnee (+ niveaux)
 
+    // Nexus Network (nexusmcbe.net, le serveur du client) : API publique, aucune lecture du jeu
+    std::string nexusName;           // pseudo Xbox (vide = celui de The Hive)
+    bool  nexusOnlyOnNexus = true;   // n'afficher les panneaux que connecte a Nexus Network
+    bool  nexusPromo = true;         // rappel "Nexus Network" dans le message d'accueil et sur Discord
+    bool  nexusStatsEnabled = false;
+    float nexusStatsX = 10.f, nexusStatsY = 140.f;
+    int   nexusStatsAnchor = 1;
+    float nexusStatsMargin = 0.f;
+    float nexusStatsHotbarY = 120.f;
+    float nexusStatsScale = 1.f;
+    float nexusStatsBgAlpha = 1.0f;
+    bool  nexusShowHead = true;      // tete du skin
+    bool  nexusShowLevel = true;     // grade + niveau
+    bool  nexusShowWins = true;      // victoires + taux
+    bool  nexusShowKills = true;     // kills + kills par partie
+    bool  nexusShowTop10 = true;
+    bool  nexusShowPlayed = false;
+    bool  nexusMatchEnabled = false; // partie Battle Royale en direct
+    float nexusMatchX = 10.f, nexusMatchY = 260.f;
+    int   nexusMatchAnchor = 1;
+    float nexusMatchMargin = 0.f;
+    float nexusMatchHotbarY = 160.f;
+    float nexusMatchScale = 1.f;
+    float nexusMatchBgAlpha = 1.0f;
+    bool  nexusMatchZone = true;     // phase et chrono de la zone
+    bool  nexusMatchKills = true;    // mes kills
+    bool  nexusMatchTime = true;     // duree de la partie
+    bool  nexusMapEnabled = false;   // carte du Battle Royale (zone + dirigeable)
+    float nexusMapX = 10.f, nexusMapY = 10.f;
+    int   nexusMapAnchor = 3;          // haut-droite (la mini-map, solo uniquement, y est coupee sur serveur)
+    float nexusMapMargin = 0.f;
+    float nexusMapHotbarY = 200.f;
+    float nexusMapScale = 1.f;
+    float nexusMapBgAlpha = 1.0f;
+    float nexusMapSize = 200.f;      // cote de la carte (px a 1080p)
+    bool  nexusMapPlaces = true;     // noms des lieux
+    bool  nexusMapNextZone = true;   // prochain cercle
+    bool  nexusMapAirship = true;    // trajet du dirigeable
+    bool  nexusMapMe = true;         // ma position (lue comme le module Coordonnees)
+
     // Alerte de durabilite : notification quand une piece passe sous le seuil
     bool  duraAlertEnabled = false;
     int   duraAlertPct = 10;         // %

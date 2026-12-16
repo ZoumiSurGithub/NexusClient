@@ -118,10 +118,12 @@ add_library(Nexus SHARED
     client/modules/Waypoints.cpp
     client/modules/Cooldowns.cpp
     client/modules/Hive.cpp
+    client/modules/NexusNet.cpp
     client/modules/Session.cpp
     client/modules/FpsBoost.cpp
     client/ui/Hud.cpp
     client/ui/HudExtra.cpp
+    client/ui/HudNexus.cpp
     client/ui/Menu.cpp
     client/ui/DetachedMenu.cpp)
 target_include_directories(Nexus PRIVATE client third_party ${CMAKE_BINARY_DIR}/generated)

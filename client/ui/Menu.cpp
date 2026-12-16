@@ -28,6 +28,7 @@
 #include "modules/FpsBoost.h"
 #include "core/GameOptions.h"
 #include "modules/Hive.h"
+#include "modules/NexusNet.h"
 #include <windows.h>
 #include <shellapi.h>   // apres windows.h (ShellExecuteW)
 #include <imgui.h>
@@ -920,6 +921,291 @@ namespace {
     const char* DescHiveSession() { return "Ce que tu as gagné sur The Hive depuis le lancement : victoires, kills, XP."; }
     const char* DescHiveLookup()  { return "Cherche les stats The Hive de n'importe quel joueur, jeu par jeu."; }
 
+    // ---- Nexus Network (nexusmcbe.net, le serveur du client) ------------------------------
+    // Pseudo et options partages par les panneaux Nexus.
+    void NexusCommon(Settings& s) {
+        RowLabel("Pseudo");
+        const std::string hint = s.hiveName.empty() ? std::string("Ton pseudo Xbox") : s.hiveName;
+        ImGui::InputTextWithHint("##nexusname", hint.c_str(), &s.nexusName);
+        if (NexusNet::MyName().empty())
+            ImGui::TextDisabled("Tape ton pseudo Xbox pour voir tes stats.");
+        else if (s.nexusName.empty())
+            ImGui::TextDisabled("Même pseudo que pour The Hive.");
+    }
+
+    void NexusAge(unsigned long long fetchedAt) {
+        if (!fetchedAt) return;
+        const unsigned long long sec = (GetTickCount64() - fetchedAt) / 1000;
+        if (sec < 60) ImGui::TextDisabled("Mis à jour il y a %llu s", sec);
+        else          ImGui::TextDisabled("Mis à jour il y a %llu min", sec / 60);
+    }
+
+    // Tete du skin dessinee pixel par pixel (fonctionne aussi dans la fenetre detachee).
+    void NexusHead(const std::string& url, float size) {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const NexusNet::Image* img = NexusNet::GetImage(url);
+        if (!img || img->w <= 0 || img->h <= 0) {
+            dl->AddRectFilled(p, p + ImVec2(size, size), U32(Accent(0.25f)), size * 0.12f);
+        } else {
+            const int cells = std::min(16, std::min(img->w, img->h));
+            const float cs = size / cells;
+            for (int y = 0; y < cells; ++y)
+                for (int x = 0; x < cells; ++x) {
+                    const unsigned px = img->rgba[(size_t)(y * img->h / cells) * img->w + (x * img->w / cells)];
+                    if ((px >> 24) < 16) continue;
+                    dl->AddRectFilled(p + ImVec2(x * cs, y * cs), p + ImVec2((x + 1) * cs + 0.5f, (y + 1) * cs + 0.5f), px | 0xFF000000u);
+                }
+        }
+        ImGui::Dummy({ size, size });
+    }
+
+    const char* NexusStateName(const std::string& st) {
+        if (st == "open")        return "Ouvert";
+        if (st == "whitelist")   return "Liste blanche";
+        if (st == "development") return "En développement";
+        if (st == "maintenance") return "Maintenance";
+        return st.c_str();
+    }
+
+    // Fiche d'un joueur : tete, grade, niveau, en ligne, stats Battle Royale.
+    void NexusPlayerCard(const NexusNet::Player& p) {
+        NexusHead(p.headUrl, S(44.f));
+        ImGui::SameLine(0.f, S(10.f));
+        ImGui::BeginGroup();
+        ImGui::TextUnformatted(p.name.c_str());
+        if (!p.rank.empty()) { ImGui::SameLine(); ImGui::TextColored(Ui::AccentColor(), "[%s]", p.rank.c_str()); }
+        if (p.level >= 0)    { ImGui::SameLine(); ImGui::TextDisabled("niveau %d", p.level); }
+        if (p.online) {
+            const std::string where = !p.gameName.empty() ? p.gameName : (!p.game.empty() ? p.game : std::string("en ligne"));
+            ImGui::TextColored(ImVec4(0.35f, 0.88f, 0.50f, 1.f), "En ligne : %s", where.c_str());
+            if (p.match.present && p.match.alive >= 0 && p.match.total > 0) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("(%d / %d en vie)", p.match.alive, p.match.total);
+            }
+        } else if (p.lastSeen > 0) {
+            const double days = (NexusNet::ServerNow() - static_cast<double>(p.lastSeen)) / 86400.0;
+            if (days < 1.0)      ImGui::TextDisabled("Hors ligne (vu aujourd'hui)");
+            else                 ImGui::TextDisabled("Hors ligne (vu il y a %d jour%s)", (int)days, (int)days > 1 ? "s" : "");
+        } else {
+            ImGui::TextDisabled("Hors ligne");
+        }
+        ImGui::EndGroup();
+
+        const NexusNet::BrStats& b = p.br;
+        if (!b.present || b.played <= 0) { ImGui::TextDisabled("Aucune partie de Battle Royale."); return; }
+        const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchSame;
+        if (ImGui::BeginTable("##nexusbr", 5, tf)) {
+            ImGui::TableSetupColumn("Parties");
+            ImGui::TableSetupColumn("Victoires");
+            ImGui::TableSetupColumn("Kills");
+            ImGui::TableSetupColumn("Top 10");
+            ImGui::TableSetupColumn("Kills / partie");
+            ImGui::TableHeadersRow();
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn(); ImGui::Text("%lld", std::max(0LL, b.played));
+            ImGui::TableNextColumn();
+            if (b.winRate >= 0.f) ImGui::Text("%lld (%.1f %%)", std::max(0LL, b.wins), b.winRate); else ImGui::Text("%lld", std::max(0LL, b.wins));
+            ImGui::TableNextColumn(); ImGui::Text("%lld", std::max(0LL, b.kills));
+            ImGui::TableNextColumn(); ImGui::Text("%lld", std::max(0LL, b.top10));
+            ImGui::TableNextColumn();
+            if (b.killsPerGame >= 0.f) ImGui::Text("%.2f", b.killsPerGame); else ImGui::TextDisabled("-");
+            ImGui::EndTable();
+        }
+        if (p.votes >= 0) ImGui::TextDisabled("%d vote%s pour le serveur", p.votes, p.votes > 1 ? "s" : "");
+    }
+
+    void BodyNexusStats(Settings& s) {
+        NexusCommon(s);
+        RowToggle("Seulement sur Nexus Network", &s.nexusOnlyOnNexus);
+        ImGui::Dummy({ 0.f, 2.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 2.f });
+        PosControls("nexusstats", s.nexusStatsAnchor, s.nexusStatsMargin, s.nexusStatsHotbarY, &s.nexusStatsScale, 0.6f, 3.0f, &s.nexusStatsBgAlpha);
+        RowToggle("Tête du skin", &s.nexusShowHead);
+        RowToggle("Grade et niveau", &s.nexusShowLevel);
+        RowToggle("Victoires et taux", &s.nexusShowWins);
+        RowToggle("Kills et kills par partie", &s.nexusShowKills);
+        RowToggle("Top 10", &s.nexusShowTop10);
+        RowToggle("Parties jouées", &s.nexusShowPlayed);
+        const std::string name = NexusNet::MyName();
+        if (!name.empty()) {
+            const NexusNet::Player p = NexusNet::GetPlayer(name, 0);
+            if (p.state == NexusNet::State::Ok) NexusAge(p.fetchedAt);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Actualiser")) NexusNet::RefreshPlayer(name);
+        }
+    }
+
+    void BodyNexusMatch(Settings& s) {
+        NexusCommon(s);
+        ImGui::Dummy({ 0.f, 2.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 2.f });
+        PosControls("nexusmatch", s.nexusMatchAnchor, s.nexusMatchMargin, s.nexusMatchHotbarY, &s.nexusMatchScale, 0.6f, 3.0f, &s.nexusMatchBgAlpha);
+        RowToggle("Zone et chrono", &s.nexusMatchZone);
+        RowToggle("Mes kills", &s.nexusMatchKills);
+        RowToggle("Durée de la partie", &s.nexusMatchTime);
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Visible seulement pendant une partie sur Nexus Network. "
+                            "Mis à jour toutes les 5 s et à chaque élimination.");
+        ImGui::PopTextWrapPos();
+    }
+
+    void BodyNexusMap(Settings& s) {
+        NexusCommon(s);
+        ImGui::Dummy({ 0.f, 2.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 2.f });
+        PosControls("nexusmap", s.nexusMapAnchor, s.nexusMapMargin, s.nexusMapHotbarY, &s.nexusMapScale, 0.6f, 3.0f, &s.nexusMapBgAlpha);
+        RowLabel("Taille");  ImGui::SliderFloat("##nexusmapsize", &s.nexusMapSize, 120.f, 400.f, "%.0f px");
+        RowToggle("Noms des lieux", &s.nexusMapPlaces);
+        RowToggle("Prochaine zone", &s.nexusMapNextZone);
+        RowToggle("Trajet du dirigeable", &s.nexusMapAirship);
+        RowToggle("Ma position", &s.nexusMapMe);
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Carte de l'île donnée par le serveur. Elle montre la zone et le dirigeable, "
+                            "jamais les autres joueurs.");
+        ImGui::PopTextWrapPos();
+    }
+
+    // Recherche : fiche de n'importe quel joueur de Nexus Network.
+    void BodyNexusLookup(Settings&) {
+        static std::string query, shown;
+        ImGui::SetNextItemWidth(-90.f);
+        const bool enter = ImGui::InputTextWithHint("##nexuslookup", "Pseudo d'un joueur", &query,
+                                                    ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        if ((ImGui::Button("Chercher", { -FLT_MIN, 0.f }) || enter) && !query.empty()) {
+            shown = query;
+            NexusNet::RefreshPlayer(shown);
+        }
+        if (shown.empty()) {
+            const std::string me = NexusNet::MyName();
+            if (!me.empty() && ImGui::SmallButton(("Voir ma fiche (" + me + ")").c_str())) { shown = me; NexusNet::RefreshPlayer(me); }
+            return;
+        }
+        const NexusNet::Player p = NexusNet::GetPlayer(shown, 0);
+        switch (p.state) {
+            case NexusNet::State::None:
+            case NexusNet::State::Loading:     ImGui::TextDisabled("Chargement..."); return;
+            case NexusNet::State::NotFound:    ImGui::TextDisabled("« %s » n'est jamais venu sur Nexus Network.", shown.c_str()); return;
+            case NexusNet::State::RateLimited: ImGui::TextDisabled("Trop de recherches : réessaie dans une minute."); return;
+            case NexusNet::State::Error:       ImGui::TextDisabled("API de Nexus Network injoignable."); return;
+            case NexusNet::State::Ok: break;
+        }
+        NexusPlayerCard(p);
+        NexusAge(p.fetchedAt);
+    }
+
+    const char* DescNexusStats()  { return "Ton grade, ton niveau et tes stats Battle Royale sur Nexus Network."; }
+    const char* DescNexusMatch()  { return "Ta partie de Battle Royale en direct : joueurs en vie, zone, tes kills."; }
+    const char* DescNexusMap()    { return "Carte de l'île du Battle Royale avec la zone qui se referme et le dirigeable."; }
+    const char* DescNexusLookup() { return "La fiche Nexus Network de n'importe quel joueur : grade, niveau, stats."; }
+
+    // Page "Nexus Network" de la barre laterale : le serveur du client.
+    void PageNexus(Settings& s) {
+        const NexusNet::Status st = NexusNet::GetStatus(30000);
+        const bool onNexus = NexusNet::OnNexus();
+
+        if (BeginCard("##nexusjoin", "Rejoindre Nexus Network",
+                      "Le serveur de Nexus : Battle Royale et plus. Adresse nexusmcbe.net, port 19132.")) {
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            const bool up = st.state == NexusNet::State::Ok;
+            const ImVec4 dot = onNexus ? ImVec4(0.35f, 0.88f, 0.50f, 1.f)
+                             : up ? ImVec4(0.35f, 0.70f, 1.f, 1.f) : ImVec4(0.6f, 0.6f, 0.65f, 1.f);
+            ImGui::GetWindowDrawList()->AddCircleFilled({ p.x + 5.f, p.y + ImGui::GetTextLineHeight() * 0.5f + 1.f }, 4.f, U32(dot));
+            ImGui::Dummy({ 14.f, ImGui::GetTextLineHeight() });
+            ImGui::SameLine();
+            if (onNexus)                     ImGui::TextUnformatted("Tu joues sur Nexus Network");
+            else if (up && st.online >= 0)   ImGui::Text("%d joueur%s connecté%s", st.online, st.online > 1 ? "s" : "", st.online > 1 ? "s" : "");
+            else if (st.state == NexusNet::State::Loading || st.state == NexusNet::State::None) ImGui::TextDisabled("Chargement...");
+            else                             ImGui::TextDisabled("Statut indisponible");
+            ImGui::Dummy({ 0.f, 4.f });
+            const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2.f) / 3.f;
+            ImGui::PushStyleColor(ImGuiCol_Button, Accent(0.85f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Accent(1.f));
+            if (ImGui::Button("Ajouter à Minecraft", { bw, 0.f })) NexusNet::OpenJoin();
+            ImGui::PopStyleColor(2);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Ouvre Minecraft et propose d'ajouter le serveur à ta liste.");
+            ImGui::SameLine();
+            if (ImGui::Button("Copier l'adresse", { bw, 0.f })) ImGui::SetClipboardText("nexusmcbe.net:19132");
+            ImGui::SameLine();
+            if (ImGui::Button("Site web", { bw, 0.f })) NexusNet::OpenSite();
+        }
+        EndCard();
+
+        if (BeginCard("##nexusgames", "Jeux", "Joueurs par jeu, mis à jour toutes les 30 s.")) {
+            if (st.games.empty()) ImGui::TextDisabled(st.state == NexusNet::State::Ok ? "Aucun jeu." : "Chargement...");
+            else if (ImGui::BeginTable("##nexusgamestable", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
+                ImGui::TableSetupColumn("Jeu", ImGuiTableColumnFlags_WidthStretch, 2.f);
+                ImGui::TableSetupColumn("État", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+                ImGui::TableSetupColumn("Joueurs", ImGuiTableColumnFlags_WidthStretch, 1.f);
+                ImGui::TableHeadersRow();
+                for (const auto& g : st.games) {
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn(); ImGui::TextUnformatted(g.name.c_str());
+                    ImGui::TableNextColumn();
+                    if (g.state == "open" && g.online) ImGui::TextColored(ImVec4(0.35f, 0.88f, 0.50f, 1.f), "%s", NexusStateName(g.state));
+                    else                               ImGui::TextDisabled("%s", NexusStateName(g.state));
+                    ImGui::TableNextColumn();
+                    if (g.players >= 0) ImGui::Text("%d", g.players); else ImGui::TextDisabled("-");
+                }
+                ImGui::EndTable();
+            }
+        }
+        EndCard();
+
+        if (BeginCard("##nexusme", "Ma fiche", "Ton grade, ton niveau et tes stats sur le serveur.")) {
+            NexusCommon(s);
+            const std::string me = NexusNet::MyName();
+            if (!me.empty()) {
+                const NexusNet::Player p = NexusNet::GetPlayer(me, 60000);
+                if (p.state == NexusNet::State::Ok) NexusPlayerCard(p);
+                else if (p.state == NexusNet::State::NotFound) ImGui::TextDisabled("« %s » n'est encore jamais venu sur Nexus Network.", me.c_str());
+                else if (p.state == NexusNet::State::Error)    ImGui::TextDisabled("API de Nexus Network injoignable.");
+                else                                            ImGui::TextDisabled("Chargement...");
+            }
+        }
+        EndCard();
+
+        if (BeginCard("##nexuslb", "Classements", "Top 10 du Battle Royale et des votes.")) {
+            struct Board { const char* label; const char* game; const char* stat; };
+            static const Board boards[] = {
+                { "Victoires", "battle-royale", "wins" }, { "Kills", "battle-royale", "kills" },
+                { "Top 10", "battle-royale", "top10" },   { "Parties", "battle-royale", "played" },
+                { "Votes", "votes", "votes" },
+            };
+            static int sel = 0;
+            const char* labels[IM_ARRAYSIZE(boards)];
+            for (int i = 0; i < IM_ARRAYSIZE(boards); ++i) labels[i] = boards[i].label;
+            Segmented("nexuslbsel", &sel, labels, IM_ARRAYSIZE(boards));
+            const NexusNet::Leaderboard lb = NexusNet::GetLeaderboard(boards[sel].game, boards[sel].stat, 10, 120000);
+            const std::string me = NexusNet::MyName();
+            if (lb.state != NexusNet::State::Ok)  ImGui::TextDisabled(lb.state == NexusNet::State::Error ? "Classement indisponible." : "Chargement...");
+            else if (lb.entries.empty())          ImGui::TextDisabled("Personne pour l'instant : à toi de jouer !");
+            else if (ImGui::BeginTable("##nexuslbtable", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
+                ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+                ImGui::TableSetupColumn("Joueur", ImGuiTableColumnFlags_WidthStretch, 2.4f);
+                ImGui::TableSetupColumn(boards[sel].label, ImGuiTableColumnFlags_WidthStretch, 1.f);
+                ImGui::TableHeadersRow();
+                for (const auto& e : lb.entries) {
+                    const bool mine = !me.empty() && _stricmp(e.name.c_str(), me.c_str()) == 0;
+                    ImGui::TableNextRow();
+                    if (mine) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, U32(Accent(0.22f)));
+                    ImGui::TableNextColumn(); ImGui::Text("%d", e.position);
+                    ImGui::TableNextColumn(); ImGui::TextUnformatted(e.name.c_str());
+                    if (!e.rank.empty()) { ImGui::SameLine(); ImGui::TextColored(Ui::AccentColor(), "[%s]", e.rank.c_str()); }
+                    ImGui::TableNextColumn(); ImGui::Text("%lld", e.value);
+                }
+                ImGui::EndTable();
+            }
+        }
+        EndCard();
+
+        if (BeginCard("##nexusopts", "Options", "Rappels de Nexus Network dans le client.", nullptr, true, true)) {
+            RowToggle("Rappel dans le message d'accueil", &s.nexusPromo);
+            ImGui::TextDisabled("Sur Discord, ta partie Nexus s'affiche quand tu y joues.");
+        }
+        EndCard();
+
+        ImGui::TextDisabled("Données de l'API publique de nexusmcbe.net/api.");
+    }
+
     const char* DescCoords()    { return "Ta position X Y Z et la direction regardée, comme l'option du jeu."; }
     const char* DescKeys()      { return "Touches de déplacement, saut et clics enfoncés (ZQSD en AZERTY)."; }
     const char* DescClock()     { return "Heure réelle et durée de ta session en jeu."; }
@@ -1526,7 +1812,7 @@ namespace {
         IcGauge, IcCursor, IcShield, IcCompass, IcMap, IcHeart, IcTag, IcZoom, IcRun, IcCamera,
         IcBolt, IcBubble, IcClock, IcPin, IcKeyboard, IcSpeed,
         IcGrid, IcHud, IcGlobe, IcUser, IcHeadset, IcSliders, IcList, IcPulse,
-        IcPopOut, IcDock, IcSearch, IcHive
+        IcPopOut, IcDock, IcSearch, IcHive, IcNexus
     };
 
     void DrawIcon(ImDrawList* dl, ImVec2 c, float size, int icon, ImU32 col) {
@@ -1556,6 +1842,7 @@ namespace {
             case IcZoom:    Circ(11, 11, 7); L(16, 16, 20, 20); L(11, 8, 11, 14); L(8, 11, 14, 11); break;
             case IcSearch:  Circ(11, 11, 6.5f); L(16, 16, 20, 20); break;
             case IcHive:    Poly({ 12, 3, 19.5f, 7.5f, 19.5f, 16.5f, 12, 21, 4.5f, 16.5f, 4.5f, 7.5f }, true); Poly({ 12, 8, 15.5f, 10, 15.5f, 14, 12, 16, 8.5f, 14, 8.5f, 10 }, true); break;
+            case IcNexus:   Poly({ 12, 3, 19.5f, 7.5f, 19.5f, 16.5f, 12, 21, 4.5f, 16.5f, 4.5f, 7.5f }, true); Poly({ 9, 15.5f, 9, 8.5f, 15, 15.5f, 15, 8.5f }, false); break;
             case IcRun:     Circ(14, 4.5f, 1.8f); Poly({ 6, 21, 10, 15, 13, 17, 13, 21 }, false); Poly({ 7, 11, 11, 8, 14, 11, 17, 12 }, false); L(11, 8, 10, 15); break;
             case IcCamera:  Poly({ 4, 8, 8, 8, 10, 5, 14, 5, 16, 8, 20, 8, 20, 19, 4, 19 }, true); Circ(12, 13, 3); break;
             case IcBolt:    Poly({ 13, 3, 5, 14, 11, 14, 10, 21, 18, 10, 12, 10 }, true); break;
@@ -1586,6 +1873,11 @@ namespace {
         void (*body)(Settings&);
     };
     const ModuleEntry kModules[] = {
+        // Nexus Network (le serveur du client, API publique, aucune lecture du jeu)
+        { "nexus",     0, "Stats Nexus Network",     DescNexusStats, [](Settings& s) { return &s.nexusStatsEnabled; }, nullptr,                       0, false, IcNexus,    BodyNexusStats },
+        { "nexusmatch",0, "Partie Battle Royale",    DescNexusMatch, [](Settings& s) { return &s.nexusMatchEnabled; }, nullptr,                       0, false, IcNexus,    BodyNexusMatch },
+        { "nexusmap",  0, "Carte Battle Royale",     DescNexusMap,   [](Settings& s) { return &s.nexusMapEnabled; },   nullptr,                       0, false, IcNexus,    BodyNexusMap },
+        { "nexusfind", 2, "Recherche Nexus Network", DescNexusLookup,nullptr,                                          nullptr,                       0, false, IcNexus,    BodyNexusLookup },
         { "fps",      0, "Compteur FPS",            DescFps,        [](Settings& s) { return &s.fpsEnabled; },        nullptr,                       0, false, IcGauge,  BodyFps },
         { "cps",      0, "CPS, Combo & Reach",      DescCps,        [](Settings& s) { return &s.cpsComboEnabled; },   nullptr,                       0, false, IcCursor, BodyCps },
         { "armor",    0, "Durabilité de l'armure",  DescArmor,      [](Settings& s) { return &s.armorEnabled; },      nullptr,                       1, false, IcShield, BodyArmor },
@@ -1630,6 +1922,7 @@ namespace {
         { "Monde",      "Ce que tu vois dans le jeu",         IcGlobe,    1, nullptr,        false },
         { "Joueur",     "Aides et outils",                    IcUser,     2, nullptr,        false },
         { "Chat",       "Messages et commandes rapides",      IcBubble,   3, nullptr,        false },
+        { "Nexus Network", "Le serveur de Nexus",             IcNexus,   -2, PageNexus,      false },
         { "Discord",    "Statut Rich Presence",               IcHeadset, -2, PageDiscord,    false },
         { "Paramètres", "Apparence et session",               IcSliders, -2, PageSettings,   false },
         { "Journal",    "Messages du client en direct",       IcList,    -2, PageLogs,       false },
@@ -1849,6 +2142,9 @@ void Ui::Render() {
     Hud::RenderServerInfo(open);
     Hud::RenderHiveStats(open);
     Hud::RenderHiveSession(open);
+    Hud::RenderNexusStats(open);
+    Hud::RenderNexusMatch(open);
+    Hud::RenderNexusMap(open);
     Hud::RenderCrosshair(open);
     Hud::RenderItemCounter(open);
     Hud::RenderSessionStats(open);
