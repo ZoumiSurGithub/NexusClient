@@ -62,6 +62,7 @@ namespace NexusNet {
         struct Mate { std::string name; bool alive = true, down = false, bot = false; int kills = -1;
                       bool hasPos = false; float x = 0.f, z = 0.f; };
         std::vector<Mate> teammates;
+        std::string positions;         // "positions" : ok, no_key, invalid_key, not_your_key
         bool priv = false;             // "private" : la cle d'API a ete acceptee (ta position en plus)
         bool Live() const { return present && (state == "starting" || state == "flight" || state == "playing"); }
     };

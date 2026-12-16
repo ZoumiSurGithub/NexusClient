@@ -971,13 +971,17 @@ namespace {
         }
         ImGui::PushTextWrapPos(0.f);
         if (s.nexusApiKey.empty()) {
-            ImGui::TextDisabled("Crée ta clé sur nexusmcbe.net, page Compte (compte lié avec /link en jeu).");
+            ImGui::TextDisabled("Pour voir tes coéquipiers sur la carte : crée ta clé sur nexusmcbe.net, page Compte (compte lié avec /link en jeu).");
         } else {
             const std::string me = NexusNet::MyName();
             const NexusNet::Player p = me.empty() ? NexusNet::Player{} : NexusNet::GetPlayer(me, 0);
-            if (p.match.present && p.match.priv) ImGui::TextDisabled("Clé acceptée.");
-            else if (p.match.present)            ImGui::TextDisabled("Clé refusée par le serveur : vérifie-la sur ta page Compte.");
-            else                                  ImGui::TextDisabled("Clé vérifiée à ta prochaine partie.");
+            const std::string& pos = p.match.positions;
+            if (!p.match.present)               ImGui::TextDisabled("Clé vérifiée à ta prochaine partie.");
+            else if (pos == "ok" || (pos.empty() && p.match.priv))
+                                                ImGui::TextColored(ImVec4(0.45f, 0.9f, 0.5f, 1.f), "Clé acceptée : tes coéquipiers sont sur la carte.");
+            else if (pos == "invalid_key")      ImGui::TextColored(ImVec4(1.f, 0.45f, 0.45f, 1.f), "Clé inconnue ou remplacée : recopie-la depuis ta page Compte.");
+            else if (pos == "not_your_key")     ImGui::TextColored(ImVec4(1.f, 0.45f, 0.45f, 1.f), "Cette clé est celle d'un autre joueur.");
+            else                                ImGui::TextDisabled("Clé pas encore reçue par le serveur.");
         }
         ImGui::TextDisabled("Elle reste sur ton PC (client.ini) et n'est envoyée qu'à nexusmcbe.net, pour ta propre fiche.");
         ImGui::PopTextWrapPos();
