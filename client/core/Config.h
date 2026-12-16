@@ -455,7 +455,7 @@ struct Settings {
     bool  nexusMapNextZone = true;   // prochain cercle
     bool  nexusMapAirship = true;    // trajet du dirigeable
     bool  nexusMapMe = true;         // ma position (lue comme le module Coordonnees)
-    float nexusMapZoom = 1.f;        // 1 = ile entiere ; plus = zoom centre sur ma position
+    float nexusMapZoom = 2.5f;       // 1 = ile entiere ; plus = zoom centre sur ma position (defaut : zoome sur moi)
     bool  nexusMapAllies = true;     // points des coequipiers (si le serveur donne leur position)
     bool  nexusMapInfoPlayers = true;// infos sous la carte : joueurs restants
     bool  nexusMapInfoTeam = true;   //   mon equipe (coequipiers en vie)
