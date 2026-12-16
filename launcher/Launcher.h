@@ -112,6 +112,12 @@ struct Featured {
 };
 Featured FetchFeatured(const Config& cfg, Log& log);  // telecharge + cache (hors-ligne = dernier connu)
 
+// Statut de Nexus Network (nexusmcbe.net, le serveur du client), via son API publique
+// https://nexusmcbe.net/api/v1/status (format texte). ok = false si l'API ne repond pas.
+struct NexusGame   { std::string name, state; int players = -1; bool online = false; };
+struct NexusStatus { bool ok = false; int online = -1; std::vector<NexusGame> games; };
+NexusStatus FetchNexusStatus(const Config& cfg, Log& log);
+
 // Choisit la premiere build compatible avec la version MC donnee (nullptr si aucune).
 const ClientBuild* FindClientForMc(const std::vector<ClientBuild>& clients, const McVersion& mc);
 
