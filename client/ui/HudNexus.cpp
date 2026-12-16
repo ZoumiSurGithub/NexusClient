@@ -19,7 +19,7 @@
 
 namespace {
     constexpr unsigned kStatsRefreshMs = 60000;   // stats : changent en fin de partie
-    constexpr unsigned kLiveRefreshMs  = 5000;    // partie en cours : l'API se met a jour toutes les 5 s
+    constexpr unsigned kLiveRefreshMs  = 2000;    // partie en cours : la doc de l'API conseille /player toutes les 2 s
     constexpr unsigned kIdleRefreshMs  = 15000;   // sur Nexus hors partie : pour voir une partie commencer
 
     const ImVec4 kDim(1.f, 1.f, 1.f, 0.6f), kWhite(1.f, 1.f, 1.f, 1.f);
