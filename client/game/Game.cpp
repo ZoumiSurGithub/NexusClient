@@ -470,6 +470,18 @@ namespace {
         return reinterpret_cast<void*>(p);
     }
 
+    // Le joueur local vient-il de changer ? Au changement de serveur (debut d'une partie BR,
+    // retour au lobby, sortie du monde) le jeu detruit l'ancien joueur et son registre ECS sur
+    // son propre fil. Pendant ce temps on ne lit pas l'ECS et on n'appelle aucune fonction du
+    // jeu : 2 s de pause apres tout changement du pointeur, ou une reprise de capture.
+    bool PlayerSettled(void* lp) {
+        static std::atomic<void*> s_last{ nullptr };
+        static std::atomic<uint64_t> s_changedAt{ 0 };
+        const uint64_t now = GetTickCount64();
+        if (s_last.exchange(lp, std::memory_order_relaxed) != lp) s_changedAt.store(now, std::memory_order_relaxed);
+        return lp && now - s_changedAt.load(std::memory_order_relaxed) > 2000;
+    }
+
     Game::ItemInfo ReadStack(const void* stack) {
         Game::ItemInfo info;
         if (!stack) return info;
@@ -602,6 +614,7 @@ namespace {
         void* lp = ResolvePlayer();
         if (!lp) return snap;
         snap.inGame = true;
+        if (!PlayerSettled(lp)) return snap;   // joueur en cours de (re)creation : rien a lire
 
         const NxItemCfg cfg = BuildItemCfg();
         for (int slot = 0; slot < 4; ++slot)
@@ -781,7 +794,7 @@ int Game::CollectEntities(EntityInfo* out, int maxCount) {
     if (!out || maxCount <= 0) return 0;
     const Offsets& o = Config::GetOffsets();
     void* lp = ResolvePlayer();
-    if (!lp) return 0;
+    if (!lp || !PlayerSettled(lp)) return 0;
     // 1.26.70 : la chaine ClientInstance -> Minecraft -> GameSession -> Level et la fonction
     // "resolveur" (RVA fixe) ont change. On lit directement le registre EnTT du client : le
     // pool "ActorOwner" (hash actor_owner_hash) contient un Actor* par entite connue.
@@ -872,6 +885,7 @@ static bool HpScanComp(uintptr_t c, float& cur, float& mx) {
 }
 
 bool Game::ReadHealth(void* actor, float& cur, float& mx) {
+    if (!actor || !PlayerSettled(ResolvePlayer())) return false;
     static unsigned int hashes[400];
     static void* ptrs[400];
     int ncomp = 0;

@@ -61,6 +61,20 @@ static_assert(offsetof(ContextView, entity)   == 0x10, "layout ContextView");
 
 constexpr std::ptrdiff_t kContextOffset = 0x8;
 
+// true si 'p' pointe dans l'image de Minecraft.Windows.exe (defini dans ArmorEcs.cpp).
+bool InGameImage(const void* p);
+
+// Un pool du jeu est-il encore vivant ? pool.value() appelle la virtuelle get_at du JEU
+// (1re entree de la vtable). Pendant un changement de serveur (debut de partie BR, retour au
+// lobby) le jeu detruit les pools sur son fil pendant que l'on lit sur le fil de rendu : la
+// vtable d'un pool libere est ecrasee par le tas, et l'appel sautait n'importe ou dans le jeu
+// (crash Minecraft.Windows.exe +0xA3C1A0, impossible a rattraper). On verifie donc que la
+// vtable ET la fonction appelee sont bien dans le code du jeu avant d'appeler.
+inline bool PoolLooksAlive(const Pool& pool) {
+    void* const* vt = *reinterpret_cast<void* const* const*>(&pool);
+    return InGameImage(vt) && InGameImage(vt[0]);
+}
+
 inline const ContextView* ContextOf(void* actor) {
     if (!actor) return nullptr;
     auto* ctx = reinterpret_cast<const ContextView*>(static_cast<char*>(actor) + kContextOffset);
@@ -70,7 +84,8 @@ inline const ContextView* ContextOf(void* actor) {
 // Pool dont le hash de type vaut 'typeHash', ou nullptr.
 inline const Pool* FindPool(const ContextView& ctx, std::uint32_t typeHash) {
     const Registry& reg = *ctx.registry;
-    return reg.storage(static_cast<entt::id_type>(typeHash));
+    const Pool* pool = reg.storage(static_cast<entt::id_type>(typeHash));
+    return pool && PoolLooksAlive(*pool) ? pool : nullptr;
 }
 
 // Donnees du composant 'typeHash' de l'entite du contexte, ou nullptr si absent.
@@ -86,6 +101,7 @@ template<typename Fn>
 void ForEachComponent(const ContextView& ctx, Fn&& fn) {
     const Registry& reg = *ctx.registry;
     for (auto&& [id, pool] : reg.storage()) {
+        if (!PoolLooksAlive(pool)) continue;
         if (!pool.contains(ctx.entity)) continue;
         const void* data = pool.value(ctx.entity);
         if (!data) continue;
@@ -97,6 +113,7 @@ void ForEachComponent(const ContextView& ctx, Fn&& fn) {
 // les suppressions "sur place" sont ignores). fn renvoie false pour arreter.
 template<typename Fn>
 void ForEachInPool(const Pool& pool, Fn&& fn) {
+    if (!PoolLooksAlive(pool)) return;
     for (auto it = pool.begin(); it != pool.end(); ++it) {
         const Handle h = *it;
         if (!pool.contains(h)) continue;
