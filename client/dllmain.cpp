@@ -17,6 +17,7 @@
 #include "modules/ChatSender.h"
 #include "modules/Network.h"
 #include "modules/Hive.h"
+#include "modules/NexusNet.h"
 #include "modules/DiscordRPC.h"
 #include "modules/FpsBoost.h"
 #include <windows.h>
@@ -141,6 +142,7 @@ namespace {
         FpsBoost::Init();          // boost FPS : priorite du processus + etat d'options.txt
         Network::Init();           // detection du serveur (pour Discord)
         Hive::Init();              // stats The Hive (requetes HTTPS sur un fil a part)
+        NexusNet::Init();          // API de Nexus Network (idem)
         DiscordRPC::Start();
 
         while (!g_unload) {
@@ -165,6 +167,7 @@ namespace {
         ThirdPersonNametag::Shutdown();
         Stats::Shutdown();
         Hive::Shutdown();
+        NexusNet::Shutdown();
         Zoom::Shutdown();
         OwnNametag::Shutdown();
         MH_DisableHook(MH_ALL_HOOKS);

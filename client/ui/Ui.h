@@ -49,6 +49,10 @@ namespace Hud {
     void RenderServerInfo(bool editMode); // adresse, ping, joueurs du serveur
     void RenderHiveStats(bool editMode);  // The Hive : niveau, victoires, K/D du jeu choisi
     void RenderHiveSession(bool editMode);// The Hive : gains depuis le lancement du jeu
+    // Nexus Network (HudNexus.cpp) : API publique de nexusmcbe.net
+    void RenderNexusStats(bool editMode); // grade, niveau, stats Battle Royale
+    void RenderNexusMatch(bool editMode); // partie de Battle Royale en direct (en vie, zone, kills)
+    void RenderNexusMap(bool editMode);   // carte du Battle Royale : zone, dirigeable, ma position
     void RenderCrosshair(bool editMode);  // reticule personnalise
     void RenderItemCounter(bool editMode);// totems, perles, fleches... dans l'inventaire
     void RenderSessionStats(bool editMode); // duree, distance, morts de la session

@@ -1,6 +1,7 @@
 #include <winsock2.h>
 #include "DiscordRPC.h"
 #include "Network.h"
+#include "NexusNet.h"
 #include "core/Config.h"
 #include "Credits.h"   // version du client
 #include "core/Logger.h"
@@ -133,6 +134,24 @@ namespace {
             // Ligne 1 : "Sur un serveur" ; ligne 2 : adresse (ou "Multijoueur" si masquee)
             a.details = "Sur un serveur";
             a.state = s.discordShowIp ? srv.host + ":" + std::to_string(srv.port) : std::string("Multijoueur");
+            // Nexus Network : nom du serveur et partie en cours (API publique du serveur)
+            if (NexusNet::OnNexus() && (s.discordShowIp || s.nexusPromo)) {
+                a.details = "Sur Nexus Network";
+                a.state = "nexusmcbe.net";
+                const std::string me = NexusNet::MyName();
+                if (!me.empty()) {
+                    const NexusNet::Player p = NexusNet::GetPlayer(me, 30000);
+                    const NexusNet::Match& m = p.match;
+                    if (p.state == NexusNet::State::Ok && m.present) {
+                        a.state = m.gameName.empty() ? m.game : m.gameName;
+                        if (m.state == "waiting")                       a.state += " · en attente";
+                        else if (m.alive >= 0 && m.total > 0 && m.meAlive) a.state += " · " + std::to_string(m.alive) + "/" + std::to_string(m.total) + " en vie";
+                        else if (m.place > 0)                           a.state += " · top " + std::to_string(m.place);
+                    } else if (p.state == NexusNet::State::Ok && !p.gameName.empty()) {
+                        a.state = p.gameName;
+                    }
+                }
+            }
             Truncate(a.state, 120);
 
             // Survol de l'image : joueurs connectes et ping, ex. "12/100 connectés · 45 ms"

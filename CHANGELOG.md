@@ -2,6 +2,15 @@
 
 Chaque version publiée doit avoir sa section ici **avant** de pousser le tag : c'est ce texte que les joueurs voient dans le launcher au moment de la mise à jour (une ligne par point).
 
+## [0.2.0] - à venir
+
+- Nexus Network, le serveur de Nexus, a sa page dans le menu (INSER) : joueurs connectés, jeux ouverts, classements, ta fiche et un bouton pour l'ajouter à Minecraft
+- Nouveau module Stats Nexus Network : ta tête de skin, ton grade, ton niveau et tes stats Battle Royale (victoires, kills, top 10)
+- Nouveau module Partie Battle Royale : joueurs en vie, zone et chrono, tes kills et ta place, en direct
+- Nouveau module Carte Battle Royale : l'île, ses lieux, la zone qui se referme, le trajet du dirigeable et ta position
+- Nouvelle recherche Nexus Network : la fiche de n'importe quel joueur du serveur
+- Sur Discord, ta partie Nexus Network s'affiche quand tu y joues
+
 ## [0.1.0] - 2026-12-15
 
 - Nouveau launcher : fenêtre sans cadre, onglets en haut, page d'accueil, et en bas le bouton JOUER, le choix de la version et les serveurs toujours à portée de clic
