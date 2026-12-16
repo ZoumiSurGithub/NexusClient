@@ -2,33 +2,23 @@
 
 Chaque version publiée doit avoir sa section ici **avant** de pousser le tag : c'est ce texte que les joueurs voient dans le launcher au moment de la mise à jour (une ligne par point).
 
-## [0.2.0] - à venir
+## [0.2.0] - 2026-12-16
 
 - Nexus Network, le serveur de Nexus, a sa page dans le menu (INSER) : joueurs connectés, jeux ouverts, classements, ta fiche et un bouton pour l'ajouter à Minecraft
 - Nouveau module Stats Nexus Network : ta tête de skin, ton grade, ton niveau et tes stats Battle Royale (victoires, kills, top 10)
-- Nouveau module Partie Battle Royale : joueurs en vie, zone et chrono, tes kills et ta place, en direct
+- Nouveau module Partie Battle Royale : joueurs en vie, zone et chrono, tes kills et ta place, en direct ; caché automatiquement une fois revenu au lobby
 - Nouveau module Carte Battle Royale : l'île, ses lieux, la zone qui se referme, le trajet du dirigeable, ta position, un zoom qui te suit, tes coéquipiers, et sous la carte les joueurs restants, ton équipe et tes kills. La touche M affiche la carte en grand
 - Nouvelle recherche Nexus Network : la fiche de n'importe quel joueur du serveur
+- Clé d'API perso (page Compte de nexusmcbe.net) pour afficher ta propre fiche, avec un bouton Coller
 - Sur Discord, ta partie Nexus Network s'affiche quand tu y joues
 - Ton pseudo est détecté tout seul pour les stats Nexus Network et The Hive (plus besoin de le taper), sans rien lire dans le jeu
-
-## [0.2.0] - 2026-12-16
-
-- Nexus Network à l'honneur : page dédiée dans le menu (INSER), tes stats, ta partie de Battle Royale en direct et la carte BR
-- Carte BR : zoom (centrée sur toi par défaut), coéquipiers, infos sous la carte, touche M pour l'afficher en grand ; « éliminé » en rouge dans la liste
-- Partie et carte BR cachées automatiquement une fois revenu au lobby
-- Clé d'API perso (page Compte de nexusmcbe.net) pour afficher ta propre fiche, avec un bouton Coller
-- Pseudo détecté tout seul, sans lire le jeu : plus besoin de le taper quand ton compte est reconnu
 - Nouveau design du HUD Nexus Network (cartes sombres, tuiles, barres) et badge PARTNER sur ses modules
 - Launcher : Nexus Network mis en avant sur l'accueil, avec le nombre de joueurs en ligne en direct et un bouton REJOINDRE
-- Launcher : nouveaux crédits avec liens vers Discord, GitHub et le site
-- Launcher : bannière d'accueil corrigée (plus de débordement dans les coins)
+- Launcher : nouveaux crédits avec liens vers Discord, GitHub et le site ; bannière d'accueil corrigée
 - Menu : trier et filtrer la liste des modules ; activer un module affiche directement ses options
 - Menu : cliquer un élément du HUD dans l'aperçu ouvre ses options ; aperçus plus réalistes (armure, mini-carte, CPS)
-- Menu : Ctrl+V fonctionne enfin dans les champs de texte
-- Menu : le jeu reste bloqué tant que le menu est ouvert
+- Menu : Ctrl+V fonctionne enfin dans les champs de texte ; le jeu reste bloqué tant que le menu est ouvert
 - Boost FPS : pack de particules allégé, Graphismes éclatants allégés, réglages gourmands désactivés ; options appliquées dès le lancement sans être écrasées pendant le chargement
-- The Hive : plus aucune lecture du jeu (pseudo tapé dans le menu)
 - Le pack de textures NexusTitle est retiré
 - Code de lecture des entités réécrit entièrement pour Nexus
 
