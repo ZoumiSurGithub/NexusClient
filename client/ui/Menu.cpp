@@ -1068,9 +1068,18 @@ namespace {
         RowToggle("Prochaine zone", &s.nexusMapNextZone);
         RowToggle("Trajet du dirigeable", &s.nexusMapAirship);
         RowToggle("Ma position", &s.nexusMapMe);
+        RowLabel("Zoom");    ImGui::SliderFloat("##nexusmapzoom", &s.nexusMapZoom, 1.f, 4.f, s.nexusMapZoom < 1.05f ? "Île entière" : "x%.1f");
+        if (s.nexusMapZoom > 1.05f) ImGui::TextDisabled("La carte suit ta position.");
+        RowToggle("Coéquipiers sur la carte", &s.nexusMapAllies);
+        ImGui::Dummy({ 0.f, 2.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 2.f });
+        ImGui::TextDisabled("Sous la carte");
+        RowToggle("Joueurs restants", &s.nexusMapInfoPlayers);
+        RowToggle("Mon équipe (duo, escouade)", &s.nexusMapInfoTeam);
+        RowToggle("Mes kills", &s.nexusMapInfoKills);
+        RowToggle("Durée de la partie", &s.nexusMapInfoTime);
         ImGui::PushTextWrapPos(0.f);
-        ImGui::TextDisabled("Carte de l'île donnée par le serveur. Elle montre la zone et le dirigeable, "
-                            "jamais les autres joueurs.");
+        ImGui::TextDisabled("Carte de l'île donnée par le serveur : zone, dirigeable et tes coéquipiers "
+                            "quand le serveur partage leur position. Jamais les adversaires.");
         ImGui::PopTextWrapPos();
     }
 

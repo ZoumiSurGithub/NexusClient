@@ -559,6 +559,12 @@ void Config::LoadSettings() {
     s.nexusMapNextZone = ReadInt(f_, L"nexus_map", L"next_zone", s.nexusMapNextZone) != 0;
     s.nexusMapAirship = ReadInt(f_, L"nexus_map", L"airship", s.nexusMapAirship) != 0;
     s.nexusMapMe = ReadInt(f_, L"nexus_map", L"me", s.nexusMapMe) != 0;
+    s.nexusMapZoom = ReadFloat(f_, L"nexus_map", L"zoom", s.nexusMapZoom);
+    s.nexusMapAllies = ReadInt(f_, L"nexus_map", L"allies", s.nexusMapAllies) != 0;
+    s.nexusMapInfoPlayers = ReadInt(f_, L"nexus_map", L"info_players", s.nexusMapInfoPlayers) != 0;
+    s.nexusMapInfoTeam = ReadInt(f_, L"nexus_map", L"info_team", s.nexusMapInfoTeam) != 0;
+    s.nexusMapInfoKills = ReadInt(f_, L"nexus_map", L"info_kills", s.nexusMapInfoKills) != 0;
+    s.nexusMapInfoTime = ReadInt(f_, L"nexus_map", L"info_time", s.nexusMapInfoTime) != 0;
     s.crosshairEnabled = ReadInt(f_, L"crosshair", L"enabled", s.crosshairEnabled) != 0;
     s.crosshairStyle = static_cast<int>(ReadInt(f_, L"crosshair", L"style", s.crosshairStyle));
     s.crosshairSize = ReadFloat(f_, L"crosshair", L"size", s.crosshairSize);
@@ -919,6 +925,12 @@ void Config::SaveSettings() {
     WriteVal(f_, L"nexus_map", L"next_zone", b(s.nexusMapNextZone));
     WriteVal(f_, L"nexus_map", L"airship", b(s.nexusMapAirship));
     WriteVal(f_, L"nexus_map", L"me", b(s.nexusMapMe));
+    WriteVal(f_, L"nexus_map", L"zoom", n(s.nexusMapZoom));
+    WriteVal(f_, L"nexus_map", L"allies", b(s.nexusMapAllies));
+    WriteVal(f_, L"nexus_map", L"info_players", b(s.nexusMapInfoPlayers));
+    WriteVal(f_, L"nexus_map", L"info_team", b(s.nexusMapInfoTeam));
+    WriteVal(f_, L"nexus_map", L"info_kills", b(s.nexusMapInfoKills));
+    WriteVal(f_, L"nexus_map", L"info_time", b(s.nexusMapInfoTime));
     WriteVal(f_, L"crosshair", L"enabled", b(s.crosshairEnabled));
     WriteVal(f_, L"crosshair", L"style", n(s.crosshairStyle));
     WriteVal(f_, L"crosshair", L"size", n(s.crosshairSize));

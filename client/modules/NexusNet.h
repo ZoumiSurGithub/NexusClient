@@ -57,6 +57,11 @@ namespace NexusNet {
         bool meAlive = true;
         int kills = -1, place = -1;
         std::string team;
+        // Coequipiers (duo, escouade) : jamais les adversaires. Position seulement si le serveur
+        // la donne (champs x/z optionnels, reserves a l'equipe).
+        struct Mate { std::string name; bool alive = true, down = false, bot = false; int kills = -1;
+                      bool hasPos = false; float x = 0.f, z = 0.f; };
+        std::vector<Mate> teammates;
         bool Live() const { return present && (state == "starting" || state == "flight" || state == "playing"); }
     };
 

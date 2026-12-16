@@ -311,6 +311,22 @@ namespace {
         m.kills = static_cast<int>(Int(mf, { "player.kills" }));
         m.place = static_cast<int>(Int(mf, { "player.place" }));
         m.team = Str(mf, { "player.team" });
+        const int nm = Count(mf, "teammates");
+        for (int i = 1; i <= nm && i <= 8; ++i) {
+            const Fields t = Sub(mf, "teammates." + std::to_string(i));
+            NexusNet::Match::Mate mate;
+            mate.name = Str(t, { "name" });
+            mate.alive = Bool(t, { "alive" }, true);
+            mate.down = Bool(t, { "down" });
+            mate.bot = Bool(t, { "bot" });
+            mate.kills = static_cast<int>(Int(t, { "kills" }));
+            if (Find(t, { "x" }) && Find(t, { "z" })) {
+                mate.hasPos = true;
+                mate.x = static_cast<float>(Dbl(t, { "x" }, 0.0));
+                mate.z = static_cast<float>(Dbl(t, { "z" }, 0.0));
+            }
+            if (!mate.name.empty()) m.teammates.push_back(mate);
+        }
         return m;
     }
 

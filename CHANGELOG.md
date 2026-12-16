@@ -7,7 +7,7 @@ Chaque version publiée doit avoir sa section ici **avant** de pousser le tag : 
 - Nexus Network, le serveur de Nexus, a sa page dans le menu (INSER) : joueurs connectés, jeux ouverts, classements, ta fiche et un bouton pour l'ajouter à Minecraft
 - Nouveau module Stats Nexus Network : ta tête de skin, ton grade, ton niveau et tes stats Battle Royale (victoires, kills, top 10)
 - Nouveau module Partie Battle Royale : joueurs en vie, zone et chrono, tes kills et ta place, en direct
-- Nouveau module Carte Battle Royale : l'île, ses lieux, la zone qui se referme, le trajet du dirigeable et ta position
+- Nouveau module Carte Battle Royale : l'île, ses lieux, la zone qui se referme, le trajet du dirigeable, ta position, un zoom qui te suit, tes coéquipiers, et sous la carte les joueurs restants, ton équipe et tes kills
 - Nouvelle recherche Nexus Network : la fiche de n'importe quel joueur du serveur
 - Sur Discord, ta partie Nexus Network s'affiche quand tu y joues
 - Ton pseudo est détecté tout seul pour les stats Nexus Network et The Hive (plus besoin de le taper), sans rien lire dans le jeu
