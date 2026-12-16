@@ -7,6 +7,7 @@
 #include <sddl.h>
 #include <shellapi.h>
 #include <winhttp.h>
+#include <sstream>
 #include <fstream>
 #include <algorithm>
 #include <map>
@@ -408,6 +409,38 @@ const ClientBuild* FindClientForMc(const std::vector<ClientBuild>& clients, cons
 }
 
 // URI de connexion directe Bedrock : minecraft://connect/?serverUrl=HOST&serverPort=PORT
+NexusStatus FetchNexusStatus(const Config& cfg, Log& log) {
+    NexusStatus out;
+    const fs::path file = cfg.cacheDir / L"nexus_status.txt";
+    std::error_code ec; fs::create_directories(cfg.cacheDir, ec);
+    fs::remove(file, ec);
+    if (!HttpDownload(L"https://nexusmcbe.net/api/v1/status?format=text", file, log, true)) return out;
+    // Reponse "cle=valeur" par ligne (ex. online=42, games.1.name=Battle Royale, games.1.players=12).
+    std::map<std::string, std::string> f;
+    std::istringstream in(ReadFileBytes(file));
+    for (std::string line; std::getline(in, line); ) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t eq = line.find('=');
+        if (eq != std::string::npos && eq > 0) f[line.substr(0, eq)] = line.substr(eq + 1);
+    }
+    auto num = [&](const std::string& k) { auto it = f.find(k); return it == f.end() || it->second.empty() ? -1 : atoi(it->second.c_str()); };
+    auto str = [&](const std::string& k) { auto it = f.find(k); return it == f.end() || it->second == "null" ? std::string() : it->second; };
+    if (f.find("online") == f.end()) return out;
+    out.ok = true;
+    out.online = num("online");
+    for (int i = 1; i <= 32; ++i) {
+        const std::string pre = "games." + std::to_string(i) + ".";
+        NexusGame g;
+        g.name = str(pre + "name"); if (g.name.empty()) g.name = str(pre + "id");
+        if (g.name.empty()) break;
+        g.state = str(pre + "state");
+        g.players = num(pre + "players");
+        g.online = str(pre + "online") != "false";
+        out.games.push_back(g);
+    }
+    return out;
+}
+
 std::wstring ConnectUri(const ServerShortcut& s) {
     return L"minecraft://connect/?serverUrl=" + s.address + L"&serverPort=" + std::to_wstring(s.port);
 }

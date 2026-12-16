@@ -8,6 +8,8 @@
 #include <dxgi1_3.h>
 #include <dwmapi.h>
 #include <thread>
+#include <mutex>
+#include <functional>
 #include <atomic>
 #include <cmath>
 #include <array>
@@ -417,6 +419,30 @@ struct App {
     Launcher::Featured featuredPending;           // contenu distant en attente de fusion (fetch thread)
     std::vector<Launcher::ChangeEntry> changelogPending;   // changelog distant en attente
 
+    // Statut de Nexus Network (serveur du client), rafraichi toutes les 60 s en tache de fond.
+    std::thread nexusThread;
+    std::atomic<bool> quitting{ false };
+    std::atomic<bool> nexusLoaded{ false };       // au moins une reponse (ou un echec) recue
+    mutable std::mutex nexusMx;
+    Launcher::NexusStatus nexus;
+
+    void StartNexusStatus() {
+        nexusThread = std::thread([this] {
+            ULONGLONG next = 0;
+            while (!quitting) {
+                // pas de requete pendant que le launcher est cache (Minecraft en cours)
+                if (GetTickCount64() >= next && IsWindowVisible(hwnd)) {
+                    Launcher::NexusStatus st = Launcher::FetchNexusStatus(cfg, log);
+                    { std::lock_guard<std::mutex> lk(nexusMx); nexus = std::move(st); }
+                    nexusLoaded = true;
+                    next = GetTickCount64() + 60000;
+                }
+                Sleep(250);
+            }
+        });
+    }
+    Launcher::NexusStatus NexusSnapshot() const { std::lock_guard<std::mutex> lk(nexusMx); return nexus; }
+
     void Refresh() {
         mcVersions = Launcher::EnumerateMcVersions(cfg);   // "Version active"
         clients    = Launcher::LoadClients(cfg, log);
@@ -640,11 +666,135 @@ static std::vector<unsigned char> BakeBanner(int w, int h) {
     return px;
 }
 
-static void HomePage(App& app, const std::string& mcLabel) {
+// Nexus Network : le serveur du client, mis en avant sur l'accueil.
+static bool IsNexusNetwork(const Launcher::ServerShortcut& sv) {
+    std::wstring a = sv.address;
+    for (auto& ch : a) ch = (wchar_t)towlower(ch);
+    return a.find(L"nexusmcbe") != std::wstring::npos;
+}
+static Launcher::ServerShortcut NexusServer(const App& app) {
+    for (const auto& sv : app.servers) if (IsNexusNetwork(sv)) return sv;
+    Launcher::ServerShortcut sv;                         // config distante indisponible : valeurs connues
+    sv.name = L"Nexus Network"; sv.address = L"nexusmcbe.net"; sv.port = 19132;
+    return sv;
+}
+
+static const ImU32 kGold = IM_COL32(251, 191, 36, 255);
+
+// Carte "serveur partenaire" : logo, nom, statut en direct (API), modes de jeu, bouton REJOINDRE.
+static void NexusNetworkCard(App& app, ImDrawList* dl, ImVec2 p, float W, float H,
+                             const std::function<void(const Launcher::ServerShortcut&)>& join, bool canJoin) {
+    const ImVec2 q(p.x + W, p.y + H);
+    const Launcher::ServerShortcut sv = NexusServer(app);
+    const Launcher::NexusStatus st = app.NexusSnapshot();
+    const bool loaded = app.nexusLoaded;
+
+    // Fond : rose/violet de Nexus Network, halo dore discret, liseré dore
+    Shadow(dl, p, q, 16.f, 0.30f);
+    GradientRect(dl, p, q, 16.f, IM_COL32(88, 24, 110, 255), IM_COL32(24, 18, 40, 255), ImVec2(p.x, p.y), ImVec2(p.x + W * 0.7f, q.y));
+    dl->AddRect(p, q, IM_COL32(251, 191, 36, 70), 16.f, 0, 1.2f);
+
+    // Logo
+    const float ls = H - 32.f;
+    const ImVec2 la(p.x + 16.f, p.y + 16.f), lb(la.x + ls, la.y + ls);
+    const LogoTex& logo = GetLogo(sv.logoPath);
+    if (logo.srv) dl->AddImageRounded((ImTextureID)logo.srv, la, lb, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 12.f);
+    else {
+        GradientRect(dl, la, lb, 12.f, IM_COL32(236, 72, 153, 255), IM_COL32(126, 34, 206, 255), la, lb);
+        const ImVec2 ns = Measure(g_fHero, "N");
+        Text(dl, g_fHero, ImVec2((la.x + lb.x - ns.x) * 0.5f, (la.y + lb.y - ns.y) * 0.5f), IM_COL32_WHITE, "N");
+    }
+    dl->AddRect(la, lb, IM_COL32(255, 255, 255, 40), 12.f);
+
+    // Textes
+    const float tx = lb.x + 18.f;
+    float y = p.y + 16.f;
+    {   // badge "SERVEUR OFFICIEL"
+        const char* b = "SERVEUR OFFICIEL";
+        const ImVec2 bs = Measure(g_fSmall, b);
+        dl->AddRectFilled(ImVec2(tx, y), ImVec2(tx + bs.x + 14.f, y + bs.y + 6.f), IM_COL32(251, 191, 36, 40), 5.f);
+        Text(dl, g_fSmall, ImVec2(tx + 7.f, y + 3.f), IM_COL32(253, 224, 140, 255), b);
+        y += bs.y + 12.f;
+    }
+    Text(dl, g_fTitle, ImVec2(tx, y), IM_COL32_WHITE, "Nexus Network");
+    y += F(g_fTitle)->FontSize + 4.f;
+    const std::string addr = Narrow(sv.address) + (sv.port != 19132 ? ":" + std::to_string(sv.port) : std::string());
+    Text(dl, g_fBody, ImVec2(tx, y), IM_COL32(220, 205, 235, 255), (addr + "  \xE2\x80\xA2  Battle Royale et plus").c_str());
+    y += F(g_fBody)->FontSize + 10.f;
+
+    // Statut en direct
+    {
+        const bool up = st.ok && st.online >= 0;
+        std::string s = !loaded ? "Statut\xE2\x80\xA6" : !st.ok ? "Statut indisponible"
+                      : std::to_string(st.online) + (st.online > 1 ? " joueurs en ligne" : " joueur en ligne");
+        const ImU32 dot = !loaded ? kTextDim : up ? kGood : kWarn;
+        const float pulse = 0.5f + 0.5f * (float)std::sin(ImGui::GetTime() * 3.0);
+        if (up) Glow(dl, ImVec2(tx + 5.f, y + F(g_fSemi)->FontSize * 0.5f), 11.f, WithAlpha(dot, 0.5f * pulse));
+        dl->AddCircleFilled(ImVec2(tx + 5.f, y + F(g_fSemi)->FontSize * 0.5f), 4.f, dot, 16);
+        Text(dl, g_fSemi, ImVec2(tx + 16.f, y), up ? IM_COL32(187, 247, 208, 255) : kTextDim, s.c_str());
+    }
+
+    // Bouton REJOINDRE (droite)
+    const float bw = 176.f, bh = 54.f;
+    const ImVec2 ba(q.x - 20.f - bw, p.y + (H - bh) * 0.5f);
+    ImGui::SetCursorScreenPos(ba);
+    ImGui::BeginDisabled(!canJoin);
+    const bool pressed = ImGui::InvisibleButton("##joinnexus", ImVec2(bw, bh));
+    const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
+    ImGui::EndDisabled();
+    const float hv = canJoin ? Anim(ImGui::GetItemID(), hov ? 1.f : 0.f) : 0.f;
+    const float av = canJoin ? Anim(ImGui::GetItemID() + 1u, act ? 1.f : 0.f, 24.f) : 0.f;
+    const float ins = 1.5f * av;
+    const ImVec2 a(ba.x + ins, ba.y + ins), b(ba.x + bw - ins, ba.y + bh - ins);
+    if (canJoin) {
+        Glow(dl, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f + 4.f), bw * 0.6f, IM_COL32(251, 191, 36, (int)(40 + 60 * hv)));
+        GradientRect(dl, a, b, 12.f, LerpCol(IM_COL32(251, 191, 36, 255), IM_COL32(253, 224, 71, 255), hv), LerpCol(IM_COL32(236, 72, 153, 255), IM_COL32(244, 114, 182, 255), hv), a, b);
+    } else dl->AddRectFilled(a, b, IM_COL32(60, 52, 72, 255), 12.f);
+    dl->AddRect(a, b, IM_COL32(255, 255, 255, canJoin ? (int)(50 + 60 * hv) : 20), 12.f);
+    {
+        const char* big = "REJOINDRE";
+        const char* sub = "lance Minecraft et connecte";
+        const ImVec2 bs = Measure(g_fTitle, big), ss = Measure(g_fSmall, sub);
+        const float th = bs.y + ss.y - 2.f, ty = (a.y + b.y - th) * 0.5f;
+        const ImU32 tc = canJoin ? IM_COL32(40, 12, 40, 255) : IM_COL32(200, 198, 215, 160);
+        Text(dl, g_fTitle, ImVec2((a.x + b.x - bs.x) * 0.5f, ty - 1.f), tc, big);
+        Text(dl, g_fSmall, ImVec2((a.x + b.x - ss.x) * 0.5f, ty + bs.y - 2.f), WithAlpha(tc, 0.75f), sub);
+    }
+    if (hov) ImGui::SetTooltip("Rejoindre %s:%d", Narrow(sv.address).c_str(), sv.port);
+    if (pressed && canJoin) join(sv);
+
+    // Modes de jeu (entre le texte et le bouton, si la place le permet)
+    if (st.ok && !st.games.empty()) {
+        const float gx0 = tx + 300.f, gx1 = ba.x - 20.f;
+        if (gx1 - gx0 >= 170.f) {
+            const float gw = gx1 - gx0;
+            const int maxRows = 3;
+            const float rh = (H - 28.f) / maxRows;
+            int row = 0;
+            for (const auto& g : st.games) {
+                if (row >= maxRows) break;
+                const float ry = p.y + 14.f + row * rh;
+                const ImVec2 ra(gx0, ry), rb(gx0 + gw, ry + rh - 6.f);
+                dl->AddRectFilled(ra, rb, IM_COL32(0, 0, 0, 55), 8.f);
+                const bool open = g.online && (g.state.empty() || g.state == "open");
+                dl->AddCircleFilled(ImVec2(ra.x + 12.f, (ra.y + rb.y) * 0.5f), 3.f, open ? kGood : kWarn, 12);
+                const std::string pl = g.players >= 0 ? std::to_string(g.players) : "\xE2\x80\x93";
+                const ImVec2 ps = Measure(g_fSemi, pl.c_str());
+                Text(dl, g_fSemi, ImVec2(rb.x - 10.f - ps.x, (ra.y + rb.y - ps.y) * 0.5f), kText, pl.c_str());
+                Text(dl, g_fBody, ImVec2(ra.x + 22.f, (ra.y + rb.y - F(g_fBody)->FontSize) * 0.5f), IM_COL32(220, 215, 235, 255),
+                     Ellipsize(g_fBody, g.name, rb.x - ra.x - 44.f - ps.x).c_str());
+                ++row;
+            }
+        }
+    }
+}
+
+static void HomePage(App& app, const std::string& mcLabel,
+                     const std::function<void(const Launcher::ServerShortcut&)>& join, bool canJoin) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float W = ImGui::GetContentRegionAvail().x;
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float H = 224.f;
+    const float H = 168.f;
     const ImVec2 q(p.x + W, p.y + H);
 
     // Banniere : degrade + halos + diagonales precalcules dans une texture, affichee avec des
@@ -657,16 +807,16 @@ static void HomePage(App& app, const std::string& mcLabel) {
     }();
     if (banner.srv) dl->AddImageRounded((ImTextureID)banner.srv, p, q, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 18.f);
     else GradientRect(dl, p, q, 18.f, IM_COL32(46, 26, 98, 255), IM_COL32(16, 13, 30, 255), ImVec2(p.x + W, p.y), ImVec2(p.x, q.y));
-    DrawNexusMark(dl, ImVec2(q.x - 130.f, p.y + H * 0.5f), 78.f, 0.9f);
+    DrawNexusMark(dl, ImVec2(q.x - 110.f, p.y + H * 0.5f), 60.f, 0.9f);
     dl->AddRect(p, q, IM_COL32(255, 255, 255, 22), 18.f);
 
-    const float lx = p.x + 34.f;
-    Label(dl, ImVec2(lx, p.y + 32.f), "CLIENT MINECRAFT BEDROCK", IM_COL32(196, 181, 253, 255));
-    Text(dl, g_fHero, ImVec2(lx - 2.f, p.y + 52.f), IM_COL32_WHITE, "Nexus");
-    const float hy = p.y + 52.f + F(g_fHero)->FontSize + 4.f;
+    const float lx = p.x + 30.f;
+    Label(dl, ImVec2(lx, p.y + 22.f), "CLIENT MINECRAFT BEDROCK", IM_COL32(196, 181, 253, 255));
+    Text(dl, g_fHero, ImVec2(lx - 2.f, p.y + 36.f), IM_COL32_WHITE, "Nexus");
+    const float hy = p.y + 36.f + F(g_fHero)->FontSize + 2.f;
     Text(dl, g_fBody, ImVec2(lx, hy), IM_COL32(205, 200, 228, 255), "Plus de FPS, des modules utiles et un menu propre, en un clic.");
     float cx = lx;
-    const float cy = q.y - 46.f;
+    const float cy = q.y - 40.f;
     cx += Chip(dl, ImVec2(cx, cy), ("Launcher v" + Narrow(NEXUS_VERSION_W)).c_str(), 0, IM_COL32(0, 0, 0, 60)) + 8.f;
     if (!app.installedVer.empty()) cx += Chip(dl, ImVec2(cx, cy), ("Minecraft " + Narrow(app.installedVer)).c_str(), kGood, IM_COL32(0, 0, 0, 60)) + 8.f;
     else if (!mcLabel.empty())     cx += Chip(dl, ImVec2(cx, cy), mcLabel.c_str(), 0, IM_COL32(0, 0, 0, 60)) + 8.f;
@@ -675,7 +825,15 @@ static void HomePage(App& app, const std::string& mcLabel) {
         for (size_t i = 0; i < app.clientVersions.size(); ++i) cv += (i ? ", " : "") + Narrow(app.clientVersions[i]);
         Chip(dl, ImVec2(cx, cy), cv.c_str(), kAccentHi, IM_COL32(0, 0, 0, 60));
     }
-    ImGui::Dummy(ImVec2(W, H + 22.f));
+    ImGui::Dummy(ImVec2(W, H + 16.f));
+
+    // Nexus Network, le serveur du client
+    {
+        const float nh = 116.f;
+        NexusNetworkCard(app, dl, ImGui::GetCursorScreenPos(), W, nh, join, canJoin);
+        ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + H + 16.f + nh + 20.f));
+        ImGui::Dummy(ImVec2(0, 0));
+    }
 
     // Derniere mise a jour
     const ImVec2 lp = ImGui::GetCursorScreenPos();
@@ -975,7 +1133,7 @@ static void DrawUi(App& app) {
     ImGui::BeginChild("##content", ImVec2(S.x - padX * 2.f, S.y - g_titleH - dockH - 26.f - 22.f), ImGuiChildFlags_None,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     switch (app.tab) {
-        case 0:  HomePage(app, vlabel); break;
+        case 0:  HomePage(app, vlabel, [&](const Launcher::ServerShortcut& sv) { if (!busy && selMc) startLaunch(Launcher::ConnectUri(sv)); }, !busy && selMc); break;
         case 1:  NewsPage(app); break;
         case 2:  SettingsPage(app); break;
         default: LogPage(app); break;
@@ -1121,6 +1279,10 @@ static void DrawUi(App& app) {
                 ImGui::SetCursorScreenPos(ImVec2(x + i * (tile + sp), my - tile * 0.5f));
                 ImGui::PushID(1000 + i);
                 if (ServerTile(app.servers[i], tile) && !busy && selMc) startLaunch(Launcher::ConnectUri(app.servers[i]));
+                if (IsNexusNetwork(app.servers[i])) {   // serveur officiel : liseré dore
+                    const ImVec2 ta = ImGui::GetItemRectMin(), tb = ImGui::GetItemRectMax();
+                    dl->AddRect(ImVec2(ta.x - 3.f, ta.y - 3.f), ImVec2(tb.x + 3.f, tb.y + 3.f), kGold, 12.f, 0, 1.6f);
+                }
                 ImGui::PopID();
             }
         }
@@ -1221,6 +1383,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     app.hwnd = hwnd;
     app.cfg = Launcher::LoadConfig(exeDir);
     app.Refresh();
+    app.StartNexusStatus();
     app.log.Info(L"Pret. Choisis une version et clique sur Lancer.");
 
     bool running = true;
@@ -1265,6 +1428,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 
     if (app.worker.joinable()) app.worker.join();         // attend la fin d'un lancement en cours
     if (app.fetchThread.joinable()) app.fetchThread.join();
+    app.quitting = true;
+    if (app.nexusThread.joinable()) app.nexusThread.join();
 
     Launcher::ClearCache(app.cfg);                        // efface les caches temporaires a la fermeture
 
