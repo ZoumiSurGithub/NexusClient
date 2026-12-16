@@ -417,6 +417,7 @@ struct Settings {
     bool  hiveSessionXp = true;      // XP gagnee (+ niveaux)
 
     // Nexus Network (nexusmcbe.net, le serveur du client) : API publique, aucune lecture du jeu
+    std::string nexusApiKey;         // cle d'API perso (page Compte de nexusmcbe.net), vide = aucune
     std::string nexusName;           // pseudo Xbox (vide = celui de The Hive, sinon pseudo detecte)
     bool  nexusOnlyOnNexus = true;   // n'afficher les panneaux que connecte a Nexus Network
     bool  nexusPromo = true;         // rappel "Nexus Network" dans le message d'accueil et sur Discord

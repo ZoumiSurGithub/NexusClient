@@ -956,6 +956,20 @@ namespace {
     // Pseudo et options partages par les panneaux Nexus.
     void NexusCommon(Settings& s) {
         NameRow("##nexusname", s.nexusName, s.hiveName, "(comme pour The Hive)");
+        RowLabel("Clé d'API");
+        ImGui::InputTextWithHint("##nexusapikey", "Facultative", &s.nexusApiKey, ImGuiInputTextFlags_Password);
+        ImGui::PushTextWrapPos(0.f);
+        if (s.nexusApiKey.empty()) {
+            ImGui::TextDisabled("Crée ta clé sur nexusmcbe.net, page Compte (compte lié avec /link en jeu).");
+        } else {
+            const std::string me = NexusNet::MyName();
+            const NexusNet::Player p = me.empty() ? NexusNet::Player{} : NexusNet::GetPlayer(me, 0);
+            if (p.match.present && p.match.priv) ImGui::TextDisabled("Clé acceptée.");
+            else if (p.match.present)            ImGui::TextDisabled("Clé refusée par le serveur : vérifie-la sur ta page Compte.");
+            else                                  ImGui::TextDisabled("Clé vérifiée à ta prochaine partie.");
+        }
+        ImGui::TextDisabled("Elle reste sur ton PC (client.ini) et n'est envoyée qu'à nexusmcbe.net, pour ta propre fiche.");
+        ImGui::PopTextWrapPos();
     }
 
     void NexusAge(unsigned long long fetchedAt) {
