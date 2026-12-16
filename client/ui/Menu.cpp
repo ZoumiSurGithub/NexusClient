@@ -2242,6 +2242,63 @@ namespace {
         return avail && *m.toggle(s);
     }
 
+    // ---- Tri et filtre de la liste des modules ----------------------------------------
+    const char* const kSortNames[]   = { "Ordre du client", "Nom (A → Z)", "Nom (Z → A)", "Activés d'abord", "Catégorie" };
+    const char* const kFilterNames[] = { "Tous", "Activés", "Désactivés", "Avec réglages" };
+    // Module qui reste affiche malgre le filtre (on vient de cliquer son interrupteur) :
+    // sinon il disparaitrait sous la souris avec "Activés" / "Désactivés".
+    int g_keepVisible = -1;
+
+    // Cle de tri : minuscules sans accents (é -> e, à -> a, ç -> c, œ -> oe).
+    std::string SortKey(const char* s) {
+        std::string r;
+        for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s ? s : ""); *p; ++p) {
+            if (*p == 0xC3 && p[1]) {
+                const unsigned char c = static_cast<unsigned char>(p[1] | 0x20);   // majuscule -> minuscule
+                char b = 0;
+                if (c >= 0xA0 && c <= 0xA5) b = 'a';
+                else if (c == 0xA7) b = 'c';
+                else if (c >= 0xA8 && c <= 0xAB) b = 'e';
+                else if (c >= 0xAC && c <= 0xAF) b = 'i';
+                else if (c >= 0xB2 && c <= 0xB6) b = 'o';
+                else if (c >= 0xB9 && c <= 0xBC) b = 'u';
+                if (b) { r += b; ++p; continue; }
+            } else if (*p == 0xC5 && (p[1] == 0x92 || p[1] == 0x93)) {
+                r += "oe"; ++p; continue;
+            }
+            r += static_cast<char>(std::tolower(*p));
+        }
+        return r;
+    }
+
+    bool PassesFilter(const ModuleEntry& m, Settings& s, int filter) {
+        switch (filter) {
+            case 1: return IsOn(m, s);
+            case 2: return m.toggle && !IsOn(m, s);
+            case 3: return m.body != nullptr;
+            default: return true;
+        }
+    }
+
+    void SortModules(std::vector<int>& items, Settings& s, int sort) {
+        auto byName = [](int a, int b) {
+            const std::string ka = SortKey(kModules[a].name), kb = SortKey(kModules[b].name);
+            return ka != kb ? ka < kb : a < b;
+        };
+        switch (sort) {
+            case 1: std::stable_sort(items.begin(), items.end(), byName); break;
+            case 2: std::stable_sort(items.begin(), items.end(), [&](int a, int b) { return byName(b, a); }); break;
+            case 3: std::stable_sort(items.begin(), items.end(), [&](int a, int b) {
+                        const bool oa = IsOn(kModules[a], s), ob = IsOn(kModules[b], s);
+                        return oa != ob ? oa : byName(a, b);
+                    }); break;
+            case 4: std::stable_sort(items.begin(), items.end(), [&](int a, int b) {
+                        return kModules[a].cat != kModules[b].cat ? kModules[a].cat < kModules[b].cat : byName(a, b);
+                    }); break;
+            default: break;   // ordre de kModules
+        }
+    }
+
     // Texte coupe avec "..." pour tenir dans maxW.
     std::string Ellipsize(const char* text, float maxW) {
         if (ImGui::CalcTextSize(text).x <= maxW) return text;
@@ -2477,17 +2534,28 @@ namespace {
         ImGui::PopStyleVar();
 
         // Titre de la liste
-        std::vector<int> items;
+        // base : categorie (ou recherche) ; items : base + filtre, triee.
+        static int s_lastCat = -1, s_lastFilter = -1;
+        static std::string s_lastSearch;
+        if (s_lastCat != g_cat || s_lastFilter != s.menuFilter || s_lastSearch != g_search) {
+            g_keepVisible = -1;
+            s_lastCat = g_cat; s_lastFilter = s.menuFilter; s_lastSearch = g_search;
+        }
+        std::vector<int> base, items;
         for (int i = 0; i < kModuleCount; ++i)
-            if (g_search[0] ? MatchesSearch(kModules[i]) : InCat(kModules[i], g_cat)) items.push_back(i);
+            if (g_search[0] ? MatchesSearch(kModules[i]) : InCat(kModules[i], g_cat)) base.push_back(i);
+        for (int i : base)
+            if (i == g_keepVisible || PassesFilter(kModules[i], s, s.menuFilter)) items.push_back(i);
+        SortModules(items, s, s.menuSort);
         {
             if (ImFont* tf = TitleFontCur()) ImGui::PushFont(tf);
             ImGui::TextUnformatted(g_search[0] ? "Résultats" : (g_cat == 0 ? "Tous les modules" : kCats[g_cat].name));
             if (TitleFontCur()) ImGui::PopFont();
             int on = 0, total = 0;
-            for (int i : items) if (kModules[i].toggle) { ++total; on += IsOn(kModules[i], s) ? 1 : 0; }
+            for (int i : base) if (kModules[i].toggle) { ++total; on += IsOn(kModules[i], s) ? 1 : 0; }
             char sub[96];
             if (g_search[0]) snprintf(sub, sizeof(sub), "%d pour « %s »", (int)items.size(), g_search);
+            else if (s.menuFilter) snprintf(sub, sizeof(sub), "%d affichés · %d actifs sur %d", (int)items.size(), on, total);
             else             snprintf(sub, sizeof(sub), "%d actifs sur %d", on, total);
             ImGui::SameLine();
             ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(sub).x);
@@ -2495,17 +2563,70 @@ namespace {
             ImGui::TextDisabled("%s", sub);
             ImGui::Dummy({ 0.f, S(4.f) });
         }
+
+        // Barre de filtres (pastilles) + menu de tri a droite
+        {
+            ImDrawList* bdl = ImGui::GetWindowDrawList();
+            const float h = ImGui::GetFrameHeight();
+            const float rowX0 = ImGui::GetCursorPosX();
+            const float maxX = ImGui::GetWindowContentRegionMax().x;
+            const float sortW = S(190.f);
+            for (int f = 0; f < IM_ARRAYSIZE(kFilterNames); ++f) {
+                const float tw = ImGui::CalcTextSize(kFilterNames[f]).x + S(24.f);
+                if (f > 0) ImGui::SameLine(0.f, S(6.f));
+                const ImVec2 p = ImGui::GetCursorScreenPos();
+                ImGui::PushID(f);
+                if (ImGui::InvisibleButton("##filter", { tw, h })) { s.menuFilter = f; Config::SaveSettings(); }
+                const bool hov = ImGui::IsItemHovered();
+                ImGui::PopID();
+                const bool act = s.menuFilter == f;
+                bdl->AddRectFilled(p, p + ImVec2(tw, h), U32(act ? Accent(0.85f) : (hov ? kFrameHov : kFrame)), h * 0.5f);
+                bdl->AddText(p + ImVec2(S(12.f), (h - ImGui::GetTextLineHeight()) * 0.5f),
+                             act ? IM_COL32(13, 13, 15, 255) : U32(kText), kFilterNames[f]);
+            }
+            // Le tri passe a la ligne si la liste est trop etroite.
+            ImGui::SameLine(0.f, S(10.f));
+            if (ImGui::GetCursorPosX() + sortW > maxX) { ImGui::NewLine(); ImGui::SetCursorPosX(rowX0); }
+            else ImGui::SetCursorPosX(maxX - sortW);
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, h * 0.5f);
+            ImGui::PushStyleColor(ImGuiCol_FrameBg, kFrame);
+            ImGui::SetNextItemWidth(sortW);
+            char preview[64];
+            snprintf(preview, sizeof(preview), "Tri : %s", kSortNames[std::clamp(s.menuSort, 0, 4)]);
+            if (ImGui::BeginCombo("##sort", preview)) {
+                for (int k = 0; k < IM_ARRAYSIZE(kSortNames); ++k)
+                    if (ImGui::Selectable(kSortNames[k], k == s.menuSort)) { s.menuSort = k; Config::SaveSettings(); }
+                ImGui::EndCombo();
+            }
+            ImGui::PopStyleColor();
+            ImGui::PopStyleVar();
+            ImGui::Dummy({ 0.f, S(6.f) });
+        }
+
         if (items.empty()) {
             ImGui::Dummy({ 0.f, S(30.f) });
-            ImGui::TextDisabled("Aucun module ne correspond.");
+            ImGui::TextDisabled(base.empty() ? "Aucun module ne correspond." : "Aucun module ne correspond à ce filtre.");
+            if (!base.empty() && s.menuFilter) {
+                ImGui::Dummy({ 0.f, S(4.f) });
+                if (ImGui::Button("Afficher tous les modules")) { s.menuFilter = 0; Config::SaveSettings(); }
+            }
         } else if (std::find(items.begin(), items.end(), g_sel) == items.end()) {
             g_sel = items.front();
         }
 
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float rowH = S(62.f);
+        // Tri par categorie dans "Tous" / la recherche : petit titre avant chaque groupe.
+        const bool groupHeaders = s.menuSort == 4 && (g_search[0] || kCats[g_cat].module == -1);
+        int lastCat = -1;
         for (int i : items) {
             const ModuleEntry& m = kModules[i];
+            if (groupHeaders && m.cat != lastCat) {
+                lastCat = m.cat;
+                ImGui::Dummy({ 0.f, S(lastCat == kModules[items.front()].cat ? 0.f : 6.f) });
+                ImGui::TextDisabled("%s", kCats[m.cat + 1].name);
+                ImGui::Dummy({ 0.f, S(2.f) });
+            }
             const bool avail = !m.available || m.available();
             const bool on = IsOn(m, s);
             const bool sel = i == g_sel;
@@ -2543,7 +2664,10 @@ namespace {
             if (m.toggle) {
                 ImGui::SetCursorScreenPos({ p.x + w - swW - S(12.f), p.y + (rowH - ImGui::GetFrameHeight() * 0.82f) * 0.5f });
                 // Activer un module affiche aussitot ses options dans le panneau de droite.
-                if (ToggleSwitch("##sw", m.toggle(s), avail) && *m.toggle(s)) g_sel = i;
+                if (ToggleSwitch("##sw", m.toggle(s), avail)) {
+                    g_keepVisible = i;   // reste dans la liste filtree tant qu'on ne change pas de vue
+                    if (*m.toggle(s)) g_sel = i;
+                }
             } else {
                 const ImVec2 c(p.x + w - S(22.f), p.y + rowH * 0.5f);
                 dl->AddLine(c + ImVec2(-3, -5), c + ImVec2(2, 0), U32(kTextDim), 1.8f);

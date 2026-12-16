@@ -8,6 +8,7 @@
 #include <string>
 #include <fstream>
 #include <cstdio>
+#include <algorithm>
 
 namespace {
     std::filesystem::path g_folder;        // dossier de la DLL (offsets.ini de developpement)
@@ -369,6 +370,8 @@ void Config::LoadSettings() {
     s.accentRainbowSpeed = ReadFloat(f_, L"ui", L"accent_rainbow_speed", s.accentRainbowSpeed);
     s.welcomeMessage     = ReadInt (f_, L"ui", L"welcome_message", s.welcomeMessage) != 0;
     s.devMenuOnBlur      = ReadInt (f_, L"ui", L"dev_menu_on_blur", s.devMenuOnBlur) != 0;
+    s.menuSort           = std::clamp(static_cast<int>(ReadInt(f_, L"ui", L"menu_sort", s.menuSort)), 0, 4);
+    s.menuFilter         = std::clamp(static_cast<int>(ReadInt(f_, L"ui", L"menu_filter", s.menuFilter)), 0, 3);
     s.screenshotEnabled  = ReadInt (f_, L"screenshot", L"enabled", s.screenshotEnabled) != 0;
     s.screenshotKey      = static_cast<int>(ReadInt(f_, L"screenshot", L"key", s.screenshotKey));
     if (s.screenshotKey == 1 || s.screenshotKey == 2) s.screenshotKey = 0x71;   // clic gauche/droit -> F2 (securite)
@@ -731,6 +734,8 @@ void Config::SaveSettings() {
     WriteVal(f_, L"ui", L"accent_rainbow_speed", n(s.accentRainbowSpeed));
     WriteVal(f_, L"ui", L"welcome_message", b(s.welcomeMessage));
     WriteVal(f_, L"ui", L"dev_menu_on_blur", b(s.devMenuOnBlur));
+    WriteVal(f_, L"ui", L"menu_sort", n(s.menuSort));
+    WriteVal(f_, L"ui", L"menu_filter", n(s.menuFilter));
     WriteVal(f_, L"screenshot", L"enabled", b(s.screenshotEnabled));
     WriteVal(f_, L"screenshot", L"key", n(s.screenshotKey));
 
