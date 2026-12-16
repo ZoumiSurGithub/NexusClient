@@ -804,22 +804,43 @@ namespace {
     }
 
     // Pseudo detecte automatiquement (compte Minecraft lu dans options.txt, pseudo donne par
-    // l'API de Nexus Network) : explication sous le champ "Pseudo" laisse vide.
-    void AutoNameNote() {
+    // l'API de Nexus Network). Detecte : une simple ligne, pas de champ. Le champ ne sert plus
+    // que de repli (detection impossible) ou si un autre pseudo a deja ete tape.
+    bool SameName(const std::string& a, const std::string& b) {
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
+        return true;
+    }
+    void NameRow(const char* id, std::string& name, std::string inherited, const char* inheritedNote) {
+        const std::string detected = NexusNet::AutoName();
+        if (!detected.empty() && SameName(inherited, detected)) inherited.clear();
+        if (!detected.empty() && SameName(name, detected)) name.clear();   // tape a la main avant la detection
+        if (name.empty() && (!detected.empty() || !inherited.empty())) {
+            RowLabel("Compte");
+            ImGui::TextUnformatted(inherited.empty() ? detected.c_str() : inherited.c_str());
+            ImGui::SameLine();
+            ImGui::TextDisabled(inherited.empty() ? "(détecté)" : inheritedNote);
+            return;
+        }
+        RowLabel("Pseudo");
+        ImGui::InputTextWithHint(id, detected.empty() ? "Ton pseudo Xbox" : detected.c_str(), &name);
         ImGui::PushTextWrapPos(0.f);
-        const std::string st = NexusNet::AutoNameStatus();
-        if (!NexusNet::AutoName().empty()) ImGui::TextDisabled("Vide : ton pseudo est détecté (%s). Tape-en un autre pour le remplacer.", NexusNet::AutoName().c_str());
-        else ImGui::TextDisabled("Vide : détection automatique. %s Tu peux aussi taper ton pseudo Xbox.", st.c_str());
+        if (!detected.empty()) {
+            ImGui::TextDisabled("Ton compte détecté : %s.", detected.c_str());
+            ImGui::SameLine();
+            std::string btn = std::string("Utiliser##") + id;
+            if (ImGui::SmallButton(btn.c_str())) name.clear();
+        } else if (name.empty()) {
+            ImGui::TextDisabled("Pseudo pas encore détecté. %s Tu peux le taper en attendant.", NexusNet::AutoNameStatus().c_str());
+        }
         ImGui::PopTextWrapPos();
     }
 
     // ---- The Hive -----------------------------------------------------------------
     // Pseudo + jeu, partages par les deux panneaux (stats et session).
     void HiveCommon(Settings& s) {
-        RowLabel("Pseudo");
-        const std::string detected = NexusNet::AutoName();
-        ImGui::InputTextWithHint("##hivename", detected.empty() ? "Ton pseudo Xbox" : detected.c_str(), &s.hiveName);
-        if (s.hiveName.empty()) AutoNameNote();
+        NameRow("##hivename", s.hiveName, std::string(), "");
         RowLabel("Jeu");
         s.hiveGame = std::clamp(s.hiveGame, 0, Hive::GameCount() - 1);
         ImGui::SetNextItemWidth(-FLT_MIN);
@@ -934,14 +955,7 @@ namespace {
     // ---- Nexus Network (nexusmcbe.net, le serveur du client) ------------------------------
     // Pseudo et options partages par les panneaux Nexus.
     void NexusCommon(Settings& s) {
-        RowLabel("Pseudo");
-        const std::string detected = NexusNet::AutoName();
-        const std::string hint = !s.hiveName.empty() ? s.hiveName : (detected.empty() ? std::string("Ton pseudo Xbox") : detected);
-        ImGui::InputTextWithHint("##nexusname", hint.c_str(), &s.nexusName);
-        if (s.nexusName.empty()) {
-            if (!s.hiveName.empty()) ImGui::TextDisabled("Même pseudo que pour The Hive.");
-            else                     AutoNameNote();
-        }
+        NameRow("##nexusname", s.nexusName, s.hiveName, "(comme pour The Hive)");
     }
 
     void NexusAge(unsigned long long fetchedAt) {
