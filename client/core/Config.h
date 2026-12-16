@@ -253,6 +253,8 @@ struct Settings {
     float accentRainbowSpeed = 0.25f;             // tours par seconde (vitesse du defile)
     bool  welcomeMessage = true;                  // message d'accueil a l'arrivee dans un monde/serveur
     bool  devMenuOnBlur = false;                   // dev : garder le menu dessine meme si une autre appli est au premier plan
+    int   menuSort = 1;                            // tri de la liste des modules : 0 = ordre du client, 1 = A-Z, 2 = Z-A, 3 = actives d'abord, 4 = categorie
+    int   menuFilter = 0;                          // filtre de la liste : 0 = tous, 1 = actives, 2 = desactives, 3 = avec reglages
 
     // Boussole (bande horizontale N/E/S/W en haut de l'ecran par defaut)
     bool  compassEnabled = false;
