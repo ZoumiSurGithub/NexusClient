@@ -7,6 +7,8 @@
 #include "HudKit.h"
 #include "core/Config.h"
 #include "modules/NexusNet.h"
+#include "modules/ChatOverlay.h"
+#include <windows.h>
 #include <imgui.h>
 #include <algorithm>
 #include <array>
@@ -542,14 +544,35 @@ namespace {
 
 }
 
+namespace {
+    // Grande carte : touche (M par defaut), en jeu seulement (curseur masque, menu et chat fermes)
+    bool g_bigToggled = false, g_bigKeyWas = false;
+    bool BigMapWanted(const Settings& s, bool edit) {
+        DWORD pid = 0;
+        if (HWND fg = GetForegroundWindow()) GetWindowThreadProcessId(fg, &pid);
+        CURSORINFO ci; ci.cbSize = sizeof(ci);
+        const bool inGame = GetCursorInfo(&ci) && !(ci.flags & CURSOR_SHOWING);
+        const bool usable = !edit && s.nexusMapBigKey > 0 && inGame && !Ui::IsMenuOpen() &&
+                            !ChatOverlay::IsChatOpen() && pid == GetCurrentProcessId();
+        const bool down = usable && (GetAsyncKeyState(s.nexusMapBigKey) & 0x8000) != 0;
+        if (s.nexusMapBigMode == 1) {          // bascule : un appui ouvre, un autre ferme
+            if (down && !g_bigKeyWas) g_bigToggled = !g_bigToggled;
+            if (edit || s.nexusMapBigKey <= 0 || Ui::IsMenuOpen()) g_bigToggled = false;
+        }
+        g_bigKeyWas = down;
+        return s.nexusMapBigMode == 1 ? g_bigToggled : down;
+    }
+}
+
 void Hud::RenderNexusMap(bool edit) {
     Settings& s = Config::GetSettings();
-    if (!s.nexusMapEnabled) return;
-    if (!edit && !NexusNet::OnNexus()) return;
+    const bool big = BigMapWanted(s, edit);
+    if (!s.nexusMapEnabled && !big) return;
+    if (!edit && !NexusNet::OnNexus()) { g_bigToggled = false; return; }
     bool demo = false;
     const NexusNet::Player p = PlayerForMatch(edit, demo);
     const bool inBr = p.state == NexusNet::State::Ok && p.match.present && p.match.game == "battle-royale";
-    if (!demo && !inBr) return;
+    if (!demo && !inBr) { g_bigToggled = false; return; }
 
     NexusNet::BrMap map;
     if (inBr && !demo) map = NexusNet::GetMap(0);   // l'ile est la meme a chaque partie
@@ -570,10 +593,19 @@ void Hud::RenderNexusMap(bool edit) {
         map.airStart = m.airStart; map.airEnd = m.airEnd;
     }
 
-    const float u = s.nexusMapScale * HudKit::ResFactor();
-    if (!HudKit::BeginAnchored("##nexusmap", s.nexusMapAnchor, s.nexusMapMargin, s.nexusMapHotbarY,
-                               s.nexusMapX, s.nexusMapY, u, false, edit, s.nexusMapBgAlpha)) { HudKit::End(); return; }
-    const float size = std::clamp(s.nexusMapSize, 120.f, 480.f) * u;
+    float u = s.nexusMapScale * HudKit::ResFactor();
+    float size = std::clamp(s.nexusMapSize, 120.f, 480.f) * u;
+    if (big) {
+        // Grande carte : ile entiere au centre de l'ecran (environ 70 % de la hauteur)
+        const ImVec2 ds = ImGui::GetIO().DisplaySize;
+        u = std::max(1.f, 1.5f * HudKit::ResFactor());
+        size = std::min(ds.x * 0.8f, ds.y * 0.70f) - 30.f * u;
+        ImGui::SetNextWindowPos(ds * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        ImGui::Begin("##nexusmapbig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground |
+                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_AlwaysAutoResize);
+    } else if (!HudKit::BeginAnchored("##nexusmap", s.nexusMapAnchor, s.nexusMapMargin, s.nexusMapHotbarY,
+                                      s.nexusMapX, s.nexusMapY, u, false, edit, s.nexusMapBgAlpha)) { HudKit::End(); return; }
     Card c = BeginCard(size, u);
     ImDrawList* dl = c.dl;
     ImFont* bf = Bold();
@@ -605,7 +637,7 @@ void Hud::RenderNexusMap(bool edit) {
     // Monde -> carte : X vers la droite, Z vers le bas (nord en haut, comme sur l'image du serveur).
     // Zoom > 1 : la vue est centree sur moi (bornee aux limites de l'ile).
     const float spanX = map.maxX - map.minX, spanZ = map.maxZ - map.minZ;
-    const float zoom = std::clamp(s.nexusMapZoom, 1.f, 6.f);
+    const float zoom = big ? 1.f : std::clamp(s.nexusMapZoom, 1.f, 6.f);   // grande carte : ile entiere
     const float view = std::max(spanX, spanZ) / zoom;          // blocs visibles sur un cote
     float cx = (map.minX + map.maxX) * 0.5f, cz = (map.minZ + map.maxZ) * 0.5f;
     if (zoom > 1.01f && haveMe) {
@@ -794,6 +826,6 @@ void Hud::RenderNexusMap(bool edit) {
         }
         if (extra > 0.f) ImGui::Dummy({ size, extra });
     }
-    EndCard(c, s.nexusMapBgAlpha);
-    HudKit::End();
+    EndCard(c, big ? std::max(s.nexusMapBgAlpha, 0.9f) : s.nexusMapBgAlpha);
+    if (big) ImGui::End(); else HudKit::End();
 }

@@ -1072,6 +1072,13 @@ namespace {
         if (s.nexusMapZoom > 1.05f) ImGui::TextDisabled("La carte suit ta position.");
         RowToggle("Coéquipiers sur la carte", &s.nexusMapAllies);
         ImGui::Dummy({ 0.f, 2.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 2.f });
+        ImGui::TextDisabled("Grande carte");
+        RowLabel("Touche");  KeyBindButton("nexusmapbigkey", &s.nexusMapBigKey);
+        {
+            static const char* modes[] = { "Maintenir", "Basculer" };
+            RowLabel("Mode");    Segmented("nexusmapbigmode", &s.nexusMapBigMode, modes, 2);
+        }
+        ImGui::Dummy({ 0.f, 2.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 2.f });
         ImGui::TextDisabled("Sous la carte");
         RowToggle("Joueurs restants", &s.nexusMapInfoPlayers);
         RowToggle("Mon équipe (duo, escouade)", &s.nexusMapInfoTeam);

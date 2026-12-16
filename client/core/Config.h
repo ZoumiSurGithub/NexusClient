@@ -456,6 +456,8 @@ struct Settings {
     bool  nexusMapAirship = true;    // trajet du dirigeable
     bool  nexusMapMe = true;         // ma position (lue comme le module Coordonnees)
     float nexusMapZoom = 2.5f;       // 1 = ile entiere ; plus = zoom centre sur ma position (defaut : zoome sur moi)
+    int   nexusMapBigKey = 'M';      // grande carte (code de touche virtuel, 0 = aucune)
+    int   nexusMapBigMode = 1;       // 0 = maintenir, 1 = bascule (un appui ouvre, un autre ferme)
     bool  nexusMapAllies = true;     // points des coequipiers (si le serveur donne leur position)
     bool  nexusMapInfoPlayers = true;// infos sous la carte : joueurs restants
     bool  nexusMapInfoTeam = true;   //   mon equipe (coequipiers en vie)
