@@ -822,7 +822,7 @@ void Hud::RenderNexusMap(bool edit) {
                 else st[0] = 0;
                 const ImVec2 ts = Measure(ImGui::GetFont(), 12.f * u, st);
                 dl->AddText(ImGui::GetFont(), 12.f * u, ImVec2(p1.x - ts.x, ry + 2.f * u),
-                            mt.down ? Col(255, 120, 120, 1.f) : Col(255, 255, 255, 0.55f), st);
+                            (!mt.alive || mt.down) ? Col(255, 120, 120, 1.f) : Col(255, 255, 255, 0.55f), st);
                 ry += lh;
                 extra += lh;
             }
