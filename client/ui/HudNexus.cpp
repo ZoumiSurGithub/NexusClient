@@ -285,9 +285,10 @@ void Hud::RenderNexusMatch(bool edit) {
 //  Carte du Battle Royale : ile, lieux, zone animee, dirigeable, ma position
 // =====================================================================================
 namespace {
-    // Zone a l'instant present : interpolee entre le cercle actuel et le suivant pendant la tempete.
+    // Zone a l'instant present : interpolee entre le cercle de depart et d'arrivee de la phase.
     NexusNet::Circle LiveZone(const NexusNet::BrMap& m, double now) {
-        if (m.zoneState == "closing" && m.current.valid && m.next.valid && m.stormEnd > m.stormStart) {
+        // k = (t - closeStart) / (closeEnd - closeStart), borne a [0, 1] (doc de l'API)
+        if (m.current.valid && m.next.valid && m.stormEnd > m.stormStart) {
             const float t = std::clamp(static_cast<float>((now - m.stormStart) / double(m.stormEnd - m.stormStart)), 0.f, 1.f);
             NexusNet::Circle c;
             c.valid = true;
@@ -326,10 +327,22 @@ void Hud::RenderNexusMap(bool edit) {
     if (!demo && !inBr) return;
 
     NexusNet::BrMap map;
-    if (inBr && !demo) map = NexusNet::GetMap(p.match.server, p.match.Live() ? kLiveRefreshMs : 60000);
+    if (inBr && !demo) map = NexusNet::GetMap(0);   // l'ile est la meme a chaque partie
     if (!(map.state == NexusNet::State::Ok && map.hasBounds)) {
         if (!edit) return;          // carte pas encore recue (ou route indisponible) : rien
         map = DemoMap(); demo = true;
+    } else {
+        // Zone et dirigeable : donnes par la partie (/player/{pseudo}, objet match)
+        const NexusNet::Match& m = p.match;
+        map.zoneState = m.zoneState;
+        map.zonePhase = m.zonePhase;
+        map.current = m.zoneFrom.valid ? m.zoneFrom : m.zoneCurrent;
+        map.next = m.zoneTo;
+        map.stormStart = m.closeStart;
+        map.stormEnd = m.closeEnd;
+        map.airship = m.airship;
+        map.airFromX = m.airFromX; map.airFromZ = m.airFromZ; map.airToX = m.airToX; map.airToZ = m.airToZ;
+        map.airStart = m.airStart; map.airEnd = m.airEnd;
     }
 
     const float scale = s.nexusMapScale * HudKit::ResFactor();

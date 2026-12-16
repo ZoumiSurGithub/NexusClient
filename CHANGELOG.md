@@ -10,6 +10,7 @@ Chaque version publiée doit avoir sa section ici **avant** de pousser le tag : 
 - Nouveau module Carte Battle Royale : l'île, ses lieux, la zone qui se referme, le trajet du dirigeable et ta position
 - Nouvelle recherche Nexus Network : la fiche de n'importe quel joueur du serveur
 - Sur Discord, ta partie Nexus Network s'affiche quand tu y joues
+- Ton pseudo est détecté tout seul pour les stats Nexus Network et The Hive (plus besoin de le taper), sans rien lire dans le jeu
 
 ## [0.1.0] - 2026-12-15
 
