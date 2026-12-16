@@ -389,7 +389,7 @@ struct Settings {
     bool  serverInfoPlayers = true;
 
     // The Hive : stats du joueur (API publique de The Hive)
-    std::string hiveName;            // pseudo Xbox tape dans le menu (vide = rien a afficher)
+    std::string hiveName;            // pseudo Xbox tape dans le menu (vide = pseudo detecte)
     int   hiveGame = 0;              // index dans Hive::GameAt() (0 = BedWars)
     bool  hiveOnlyOnHive = true;     // n'afficher les panneaux que connecte a The Hive
     bool  hiveStatsEnabled = false;
@@ -415,7 +415,7 @@ struct Settings {
     bool  hiveSessionXp = true;      // XP gagnee (+ niveaux)
 
     // Nexus Network (nexusmcbe.net, le serveur du client) : API publique, aucune lecture du jeu
-    std::string nexusName;           // pseudo Xbox (vide = celui de The Hive)
+    std::string nexusName;           // pseudo Xbox (vide = celui de The Hive, sinon pseudo detecte)
     bool  nexusOnlyOnNexus = true;   // n'afficher les panneaux que connecte a Nexus Network
     bool  nexusPromo = true;         // rappel "Nexus Network" dans le message d'accueil et sur Discord
     bool  nexusStatsEnabled = false;

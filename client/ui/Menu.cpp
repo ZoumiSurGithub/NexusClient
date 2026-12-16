@@ -803,13 +803,23 @@ namespace {
         ImGui::TextDisabled("Caché en solo.");
     }
 
+    // Pseudo detecte automatiquement (compte Minecraft lu dans options.txt, pseudo donne par
+    // l'API de Nexus Network) : explication sous le champ "Pseudo" laisse vide.
+    void AutoNameNote() {
+        ImGui::PushTextWrapPos(0.f);
+        const std::string st = NexusNet::AutoNameStatus();
+        if (!NexusNet::AutoName().empty()) ImGui::TextDisabled("Vide : ton pseudo est détecté (%s). Tape-en un autre pour le remplacer.", NexusNet::AutoName().c_str());
+        else ImGui::TextDisabled("Vide : détection automatique. %s Tu peux aussi taper ton pseudo Xbox.", st.c_str());
+        ImGui::PopTextWrapPos();
+    }
+
     // ---- The Hive -----------------------------------------------------------------
     // Pseudo + jeu, partages par les deux panneaux (stats et session).
     void HiveCommon(Settings& s) {
         RowLabel("Pseudo");
-        ImGui::InputTextWithHint("##hivename", "Ton pseudo Xbox", &s.hiveName);
-        if (Hive::MyName().empty())
-            ImGui::TextDisabled("Tape ton pseudo Xbox pour voir tes stats.");
+        const std::string detected = NexusNet::AutoName();
+        ImGui::InputTextWithHint("##hivename", detected.empty() ? "Ton pseudo Xbox" : detected.c_str(), &s.hiveName);
+        if (s.hiveName.empty()) AutoNameNote();
         RowLabel("Jeu");
         s.hiveGame = std::clamp(s.hiveGame, 0, Hive::GameCount() - 1);
         ImGui::SetNextItemWidth(-FLT_MIN);
@@ -925,12 +935,13 @@ namespace {
     // Pseudo et options partages par les panneaux Nexus.
     void NexusCommon(Settings& s) {
         RowLabel("Pseudo");
-        const std::string hint = s.hiveName.empty() ? std::string("Ton pseudo Xbox") : s.hiveName;
+        const std::string detected = NexusNet::AutoName();
+        const std::string hint = !s.hiveName.empty() ? s.hiveName : (detected.empty() ? std::string("Ton pseudo Xbox") : detected);
         ImGui::InputTextWithHint("##nexusname", hint.c_str(), &s.nexusName);
-        if (NexusNet::MyName().empty())
-            ImGui::TextDisabled("Tape ton pseudo Xbox pour voir tes stats.");
-        else if (s.nexusName.empty())
-            ImGui::TextDisabled("Même pseudo que pour The Hive.");
+        if (s.nexusName.empty()) {
+            if (!s.hiveName.empty()) ImGui::TextDisabled("Même pseudo que pour The Hive.");
+            else                     AutoNameNote();
+        }
     }
 
     void NexusAge(unsigned long long fetchedAt) {

@@ -58,7 +58,7 @@ namespace Hive {
     void ResetSession();
 
     bool OnHive();               // connecte a The Hive (adresse *.hivebedrock.network)
-    // Pseudo a utiliser : celui tape dans les reglages (espaces de bord retires).
-    // Volontairement pas de detection en jeu : ces modules ne touchent jamais la memoire du jeu.
+    // Pseudo a utiliser : celui tape dans les reglages (espaces de bord retires), sinon celui
+    // detecte par NexusNet::AutoName() (fichier options.txt + API, jamais la memoire du jeu).
     std::string MyName();
 }

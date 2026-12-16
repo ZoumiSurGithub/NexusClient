@@ -3,6 +3,7 @@
 #include "NexusNet.h"
 #include "Network.h"
 #include "core/Config.h"
+#include "core/GameOptions.h"
 #include "core/Logger.h"
 #include "hooks/RenderHook.h"
 #include <windows.h>
@@ -16,6 +17,8 @@
 #include <cstring>
 #include <ctime>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -188,7 +191,9 @@ namespace {
     std::map<std::string, Slot> g_boardSlots;
     NexusNet::BrMap g_map;
     Slot g_mapSlot;
-    std::string g_mapServer;                                 // partie suivie par la carte
+    // Pseudo detecte : XUID lu dans options.txt -> pseudo donne par l'API
+    std::string g_xuid, g_autoName, g_autoStatus = "Recherche du compte Minecraft...";
+    ULONGLONG g_xuidReadAt = 0, g_xuidAskedAt = 0;
     std::map<std::string, std::unique_ptr<NexusNet::Image>> g_images;   // URL -> pixels
     std::map<std::string, bool> g_imageTried;
     std::map<std::string, unsigned long long> g_textures;    // URL -> texture (fil de rendu)
@@ -255,6 +260,19 @@ namespace {
         return s;
     }
 
+    NexusNet::Circle ParseCircle(const Fields& f, const std::string& p) {
+        NexusNet::Circle c;
+        const Fields s = Sub(f, p);
+        if (s.empty()) return c;
+        const double r = Dbl(s, { "r", "radius" }, -1.0);
+        if (r < 0.0) return c;
+        c.valid = true;
+        c.x = static_cast<float>(Dbl(s, { "x", "center.x", "centerX" }, 0.0));
+        c.z = static_cast<float>(Dbl(s, { "z", "center.z", "centerZ" }, 0.0));
+        c.r = static_cast<float>(r);
+        return c;
+    }
+
     NexusNet::Match ParseMatch(const Fields& f) {
         NexusNet::Match m;
         const Fields mf = Sub(f, "match");
@@ -275,6 +293,20 @@ namespace {
         m.zoneState = Str(mf, { "zone.state" });
         m.zonePhase = static_cast<int>(Int(mf, { "zone.phase" }));
         m.zoneSeconds = static_cast<int>(Int(mf, { "zone.seconds" }));
+        m.zoneCurrent = ParseCircle(mf, "zone.current");
+        m.zoneFrom = ParseCircle(mf, "zone.from");
+        m.zoneTo = ParseCircle(mf, "zone.to");
+        m.closeStart = Int(mf, { "zone.closeStart" }, 0);
+        m.closeEnd = Int(mf, { "zone.closeEnd" }, 0);
+        if (Find(mf, { "airship.from.x" }) && Find(mf, { "airship.to.x" })) {
+            m.airship = true;
+            m.airFromX = (float)Dbl(mf, { "airship.from.x" }, 0.0);
+            m.airFromZ = (float)Dbl(mf, { "airship.from.z" }, 0.0);
+            m.airToX = (float)Dbl(mf, { "airship.to.x" }, 0.0);
+            m.airToZ = (float)Dbl(mf, { "airship.to.z" }, 0.0);
+            m.airStart = Int(mf, { "airship.start" }, 0);
+            m.airEnd = Int(mf, { "airship.end" }, 0);
+        }
         m.meAlive = Bool(mf, { "player.alive" }, true);
         m.kills = static_cast<int>(Int(mf, { "player.kills" }));
         m.place = static_cast<int>(Int(mf, { "player.place" }));
@@ -329,30 +361,13 @@ namespace {
         return b;
     }
 
-    NexusNet::Circle ParseCircle(const Fields& f, const std::string& p) {
-        NexusNet::Circle c;
-        const Fields s = Sub(f, p);
-        if (s.empty()) return c;
-        const double r = Dbl(s, { "radius", "r" }, -1.0);
-        if (r < 0.0) return c;
-        c.valid = true;
-        c.x = static_cast<float>(Dbl(s, { "x", "center.x", "centerX" }, 0.0));
-        c.z = static_cast<float>(Dbl(s, { "z", "center.z", "centerZ" }, 0.0));
-        c.r = static_cast<float>(r);
-        return c;
-    }
-
-    // Cles lues (format texte) : image, bounds.minX/minZ/maxX/maxZ, places.N.name/x/z,
-    // zone.state/phase, zone.current.x/z/radius, zone.next.x/z/radius, zone.start/end,
-    // airship.from.x/z, airship.to.x/z, airship.start/end. Quelques variantes sont acceptees.
+    // /battle-royale/map (format texte) : image, bounds.minX/minZ/maxX/maxZ, places.N.id/name/x/z.
     NexusNet::BrMap ParseMap(const Fields& f) {
         NexusNet::BrMap m;
         m.state = NexusNet::State::Ok;
-        m.imageUrl = Str(f, { "image", "image.url", "imageUrl", "map.image" });
-        const double minX = Dbl(f, { "bounds.minX", "bounds.min.x", "minX" }, 0.0);
-        const double minZ = Dbl(f, { "bounds.minZ", "bounds.min.z", "minZ" }, 0.0);
-        const double maxX = Dbl(f, { "bounds.maxX", "bounds.max.x", "maxX" }, 0.0);
-        const double maxZ = Dbl(f, { "bounds.maxZ", "bounds.max.z", "maxZ" }, 0.0);
+        m.imageUrl = Str(f, { "image" });
+        const double minX = Dbl(f, { "bounds.minX" }, 0.0), minZ = Dbl(f, { "bounds.minZ" }, 0.0);
+        const double maxX = Dbl(f, { "bounds.maxX" }, 0.0), maxZ = Dbl(f, { "bounds.maxZ" }, 0.0);
         if (maxX > minX && maxZ > minZ) {
             m.hasBounds = true;
             m.minX = (float)minX; m.minZ = (float)minZ; m.maxX = (float)maxX; m.maxZ = (float)maxZ;
@@ -361,25 +376,10 @@ namespace {
         for (int i = 1; i <= n; ++i) {
             const Fields p = Sub(f, "places." + std::to_string(i));
             NexusNet::Place pl;
-            pl.name = Str(p, { "name" });
+            pl.name = Str(p, { "name", "id" });
             pl.x = static_cast<float>(Dbl(p, { "x" }, 0.0));
             pl.z = static_cast<float>(Dbl(p, { "z" }, 0.0));
             if (!pl.name.empty()) m.places.push_back(pl);
-        }
-        m.zoneState = Str(f, { "zone.state" });
-        m.zonePhase = static_cast<int>(Int(f, { "zone.phase" }));
-        m.current = ParseCircle(f, "zone.current");
-        m.next = ParseCircle(f, "zone.next");
-        m.stormStart = Int(f, { "zone.start", "zone.startsAt", "zone.closeStart" }, 0);
-        m.stormEnd = Int(f, { "zone.end", "zone.endsAt", "zone.closeEnd" }, 0);
-        if (Find(f, { "airship.from.x", "airship.start.x" }) && Find(f, { "airship.to.x", "airship.end.x" })) {
-            m.airship = true;
-            m.airFromX = (float)Dbl(f, { "airship.from.x", "airship.start.x" }, 0.0);
-            m.airFromZ = (float)Dbl(f, { "airship.from.z", "airship.start.z" }, 0.0);
-            m.airToX = (float)Dbl(f, { "airship.to.x", "airship.end.x" }, 0.0);
-            m.airToZ = (float)Dbl(f, { "airship.to.z", "airship.end.z" }, 0.0);
-            m.airStart = Int(f, { "airship.departure", "airship.startsAt", "airship.time.start" }, 0);
-            m.airEnd = Int(f, { "airship.arrival", "airship.endsAt", "airship.time.end" }, 0);
         }
         return m;
     }
@@ -463,13 +463,71 @@ namespace {
             std::lock_guard l(g_mutex);
             Store(g_boards[key], g_boardSlots[key], r, &ParseBoard);
         } else if (job == "map") {
-            std::string etag, server;
-            { std::lock_guard l(g_mutex); etag = g_mapSlot.etag; server = g_mapServer; }
-            const Response r = Api("/battle-royale/map" + (server.empty() ? std::string() : "?server=" + UrlEncode(server)), etag);
+            std::string etag;
+            { std::lock_guard l(g_mutex); etag = g_mapSlot.etag; }
+            const Response r = Api("/battle-royale/map", etag);
             std::lock_guard l(g_mutex);
             Store(g_map, g_mapSlot, r, &ParseMap);
+        } else if (job.rfind("xuid:", 0) == 0) {
+            const std::string xuid = job.substr(5);
+            const Response r = Api("/player/xuid/" + xuid, "");
+            std::string name;
+            if (r.code == 200) name = Str(ParseText(r.body), { "name" });
+            std::lock_guard l(g_mutex);
+            if (!name.empty() && NexusNet::ValidName(name)) {
+                g_autoName = name;
+                g_autoStatus = "Détecté : " + name;
+                LOG_INFO("Nexus Network : pseudo detecte (%s)", name.c_str());
+            } else if (r.code == 404) {
+                g_autoStatus = "Compte pas encore connu de Nexus Network : connecte-toi une fois au serveur.";
+            } else {
+                g_autoStatus = "Détection indisponible pour l'instant.";
+            }
         } else if (job.rfind("img:", 0) == 0) {
             DoImage(job.substr(4));
+        }
+    }
+
+    // XUID du dernier compte connecte dans Minecraft : "last_xuid:<nombre>" dans options.txt
+    // (le plus recent si plusieurs comptes). Simple lecture de fichier, rien dans le jeu.
+    std::string ReadLastXuid() {
+        std::string best;
+        std::filesystem::file_time_type bestTime{};
+        std::error_code ec;
+        for (const auto& path : GameOptions::FindOptionsFiles()) {
+            std::ifstream in(path);
+            std::string line, xuid;
+            while (std::getline(in, line)) {
+                if (line.rfind("last_xuid:", 0) != 0) continue;
+                xuid = line.substr(10);
+                while (!xuid.empty() && (xuid.back() == '\r' || xuid.back() == ' ')) xuid.pop_back();
+                break;
+            }
+            if (xuid.empty() || xuid.size() > 20 ||
+                !std::all_of(xuid.begin(), xuid.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) continue;
+            const auto t = std::filesystem::last_write_time(path, ec);
+            if (best.empty() || (!ec && t > bestTime)) { best = xuid; bestTime = t; }
+        }
+        return best;
+    }
+
+    // Toutes les minutes : relit le XUID, et redemande le pseudo s'il a change (ou toutes les
+    // 10 min tant qu'il est inconnu : le serveur l'apprend a la 1re connexion du joueur).
+    void UpdateAutoName() {
+        const ULONGLONG now = GetTickCount64();
+        if (g_xuidReadAt && now - g_xuidReadAt < 60000) return;
+        g_xuidReadAt = now;
+        const std::string xuid = ReadLastXuid();
+        std::lock_guard lock(g_mutex);
+        if (xuid.empty()) {
+            g_autoStatus = "Compte Minecraft introuvable (options.txt).";
+            return;
+        }
+        const bool changed = xuid != g_xuid;
+        if (changed) { g_xuid = xuid; g_autoName.clear(); g_autoStatus = "Recherche du pseudo..."; }
+        if (changed || (g_autoName.empty() && now - g_xuidAskedAt > 10 * 60 * 1000ULL)) {
+            g_xuidAskedAt = now;
+            Enqueue("xuid:" + xuid);
         }
     }
 
@@ -478,6 +536,7 @@ namespace {
         while (!g_stop.load()) {
             WaitForSingleObject(g_wake, 1000);
             if (GetTickCount64() - g_ipsAt > 10 * 60 * 1000ULL) ResolveIps();
+            UpdateAutoName();
             for (;;) {
                 if (g_stop.load()) return 0;
                 std::string next;
@@ -565,12 +624,11 @@ NexusNet::Leaderboard NexusNet::GetLeaderboard(const std::string& game, const st
     return b;
 }
 
-NexusNet::BrMap NexusNet::GetMap(const std::string& server, unsigned maxAgeMs) {
+NexusNet::BrMap NexusNet::GetMap(unsigned maxAgeMs) {
     std::lock_guard lock(g_mutex);
-    if (server != g_mapServer) {            // autre partie : la zone n'est plus la meme
-        g_mapServer = server;
-        g_mapSlot.fetchedAt = 0;
-    }
+    if (g_map.state != State::Ok && g_mapSlot.fetchedAt && !g_mapSlot.loading &&
+        GetTickCount64() - g_mapSlot.fetchedAt > 60000)
+        g_mapSlot.fetchedAt = 0;            // pas encore recue : nouvel essai chaque minute
     if (Due(g_mapSlot, maxAgeMs)) {
         g_mapSlot.loading = true;
         if (g_map.state == State::None) g_map.state = State::Loading;
@@ -630,7 +688,17 @@ std::string NexusNet::MyName() {
     std::string n = s.nexusName.empty() ? s.hiveName : s.nexusName;
     while (!n.empty() && n.back() == ' ') n.pop_back();
     while (!n.empty() && n.front() == ' ') n.erase(n.begin());
-    return n;
+    return n.empty() ? AutoName() : n;
+}
+
+std::string NexusNet::AutoName() {
+    std::lock_guard lock(g_mutex);
+    return g_autoName;
+}
+
+std::string NexusNet::AutoNameStatus() {
+    std::lock_guard lock(g_mutex);
+    return g_autoStatus;
 }
 
 void NexusNet::OpenJoin() {

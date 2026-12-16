@@ -1,5 +1,6 @@
 #include "Hive.h"
 #include "Network.h"
+#include "NexusNet.h"
 #include "core/Config.h"
 #include "core/Logger.h"
 #include <windows.h>
@@ -403,5 +404,5 @@ std::string Hive::MyName() {
     std::string n = s.hiveName;
     while (!n.empty() && n.back() == ' ') n.pop_back();
     while (!n.empty() && n.front() == ' ') n.erase(n.begin());
-    return n;
+    return n.empty() ? NexusNet::AutoName() : n;   // sinon : pseudo detecte (options.txt + API Nexus)
 }

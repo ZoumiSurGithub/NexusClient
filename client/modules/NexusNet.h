@@ -35,6 +35,8 @@ namespace NexusNet {
         unsigned long long fetchedAt = 0;
     };
 
+    struct Circle { bool valid = false; float x = 0.f, z = 0.f, r = 0.f; };
+
     // ---- partie en cours (objet "match" de /player/{pseudo}) -----------------------------
     struct Match {
         bool present = false;
@@ -44,6 +46,14 @@ namespace NexusNet {
         long long started = 0, duration = -1, updated = 0;   // secondes Unix (heure du serveur)
         std::string zoneState;         // pending, waiting, closing, final
         int zonePhase = -1, zoneSeconds = -1;                 // secondes restantes a "updated"
+        // Zone pour la carte : cercle actuel, et pendant la tempete le cercle de depart ("from")
+        // et d'arrivee ("to") entre closeStart et closeEnd (secondes Unix).
+        Circle zoneCurrent, zoneFrom, zoneTo;
+        long long closeStart = 0, closeEnd = 0;
+        // Dirigeable (seulement pendant le vol) : ligne droite a vitesse constante
+        bool  airship = false;
+        float airFromX = 0.f, airFromZ = 0.f, airToX = 0.f, airToZ = 0.f;
+        long long airStart = 0, airEnd = 0;
         bool meAlive = true;
         int kills = -1, place = -1;
         std::string team;
@@ -79,9 +89,8 @@ namespace NexusNet {
     };
 
     // ---- /battle-royale/map -------------------------------------------------------------
-    // Ile, lieux nommes, zone en direct (cercle actuel, prochain cercle, debut/fin de la
-    // tempete) et trajet du dirigeable. Le client anime lui-meme la zone entre deux reponses.
-    struct Circle { bool valid = false; float x = 0.f, z = 0.f, r = 0.f; };
+    // Ile (la meme a chaque partie) : image vue de dessus, limites en blocs, lieux nommes.
+    // La zone et le dirigeable viennent de la partie (Match) et sont recopies ici pour dessiner.
     struct Place  { std::string name; float x = 0.f, z = 0.f; };
     struct BrMap {
         State state = State::None;
@@ -110,7 +119,7 @@ namespace NexusNet {
     Status      GetStatus(unsigned maxAgeMs);
     Player      GetPlayer(const std::string& name, unsigned maxAgeMs);
     Leaderboard GetLeaderboard(const std::string& game, const std::string& stat, int limit, unsigned maxAgeMs);
-    BrMap       GetMap(const std::string& server, unsigned maxAgeMs);
+    BrMap       GetMap(unsigned maxAgeMs);
     void        RefreshPlayer(const std::string& name);
 
     // Image d'une URL https (PNG). nullptr tant qu'elle n'est pas arrivee (la demande part
@@ -123,7 +132,13 @@ namespace NexusNet {
     double ServerNow();
 
     bool OnNexus();             // connecte a Nexus Network (adresse nexusmcbe.net ou son IP)
-    std::string MyName();       // pseudo des reglages (sinon celui de The Hive), espaces de bord retires
+    // Pseudo a utiliser : celui des reglages (Nexus, sinon The Hive), sinon le pseudo detecte.
+    std::string MyName();
+    // Pseudo detecte SANS lire la memoire du jeu : l'identifiant Xbox (XUID) du dernier compte
+    // connecte est lu dans options.txt de Minecraft (cle last_xuid), puis l'API de Nexus Network
+    // donne le pseudo correspondant. "" tant qu'il n'est pas connu.
+    std::string AutoName();
+    std::string AutoNameStatus();   // explication courte pour le menu
     bool ValidName(const std::string& n);
     void OpenJoin();            // propose d'ajouter le serveur dans Minecraft (lien minecraft://)
     void OpenSite(const char* path = "");
