@@ -20,6 +20,12 @@ namespace {
     GameOptions::BoostChoices g_pending;
     ULONGLONG g_pendingSince = 0;
     bool g_syncedValid = false;
+    bool g_initialWrite = false;             // ecriture "prochain lancement" a faire apres le chargement
+    ULONGLONG g_injectedAt = 0;
+    // Minecraft charge le profil du joueur (et options.txt) pendant ses premieres dizaines de
+    // secondes. Remplacer options.txt a ce moment-la lui fait parfois remettre les touches et le
+    // mode graphique par defaut (bug MCPE-235907) : on n'y touche pas avant ce delai.
+    constexpr ULONGLONG kLoadGraceMs = 90000;
 
     void WriteAsync(const GameOptions::BoostChoices& c) {
         if (g_writing.exchange(true)) return;
@@ -73,9 +79,11 @@ void FpsBoost::Init() {
     for (const auto& f : files) if (GameOptions::Matches(f, desired)) { g_gameApplied = true; break; }
     LOG_INFO("Boost FPS : %d options.txt trouve(s), boost %s au lancement du jeu",
              g_optionsFiles, g_gameApplied ? "actif" : "inactif");
-    // Prepare options.txt pour le prochain lancement de Minecraft (avec ou sans le launcher).
-    if (c.enabled && g_optionsFiles > 0) WriteAsync(c);
-    else { g_synced = c; g_syncedValid = true; }
+    // Prepare options.txt pour le prochain lancement de Minecraft (avec ou sans le launcher),
+    // mais seulement une fois le jeu charge (voir kLoadGraceMs) : fait par Tick().
+    g_injectedAt = GetTickCount64();
+    g_initialWrite = c.enabled && g_optionsFiles > 0 && !g_gameApplied;
+    g_synced = c; g_syncedValid = true;
 }
 
 void FpsBoost::Shutdown() {
@@ -92,6 +100,11 @@ void FpsBoost::Tick() {
     // Reglages du jeu changes dans le menu -> options.txt mis a jour (apres 1 s de stabilite).
     if (g_optionsFiles == 0 || !g_syncedValid) return;
     const ULONGLONG now = GetTickCount64();
+    if (now - g_injectedAt < kLoadGraceMs) return;          // jeu encore en chargement
+    if (g_initialWrite) {
+        g_initialWrite = false;
+        if (s.fpsBoost.enabled) { WriteAsync(s.fpsBoost); return; }
+    }
     if (s.fpsBoost != g_pending) { g_pending = s.fpsBoost; g_pendingSince = now; }
     if (g_pending != g_synced && now - g_pendingSince >= 1000) WriteAsync(g_pending);
 }
