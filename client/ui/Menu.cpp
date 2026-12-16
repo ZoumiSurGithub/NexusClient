@@ -1801,8 +1801,6 @@ namespace {
             ImGui::Dummy({ 0.f, 2.f });
             if (ImGui::TextLink("GitHub de Nexus")) ShellExecuteA(nullptr, "open", Credits::kRepoUrl, nullptr, nullptr, SW_SHOWNORMAL);
             ImGui::SameLine(0.f, 16.f);
-            if (ImGui::TextLink("nexusmcbe.net")) ShellExecuteA(nullptr, "open", Credits::kSiteUrl, nullptr, nullptr, SW_SHOWNORMAL);
-            ImGui::SameLine(0.f, 16.f);
             if (ImGui::TextLink("Discord")) ShellExecuteA(nullptr, "open", Credits::kDiscordUrl, nullptr, nullptr, SW_SHOWNORMAL);
         }
         EndCard();

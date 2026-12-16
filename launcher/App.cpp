@@ -742,8 +742,8 @@ static void NexusNetworkCard(App& app, ImDrawList* dl, ImVec2 p, float W, float 
     }
 
     // Bouton REJOINDRE (droite)
-    const float bw = 176.f, bh = 54.f;
-    const ImVec2 ba(q.x - 20.f - bw, p.y + (H - bh) * 0.5f);
+    const float bw = 176.f, bh = 50.f, lh = 26.f, lgap = 8.f;
+    const ImVec2 ba(q.x - 20.f - bw, p.y + (H - bh - lgap - lh) * 0.5f);
     ImGui::SetCursorScreenPos(ba);
     ImGui::BeginDisabled(!canJoin);
     const bool pressed = ImGui::InvisibleButton("##joinnexus", ImVec2(bw, bh));
@@ -769,6 +769,26 @@ static void NexusNetworkCard(App& app, ImDrawList* dl, ImVec2 p, float W, float 
     }
     if (hov) ImGui::SetTooltip("Rejoindre %s:%d", Narrow(sv.address).c_str(), sv.port);
     if (pressed && canJoin) join(sv);
+
+    {   // lien vers le site, sous REJOINDRE
+        const ImVec2 sa(ba.x, ba.y + bh + lgap);
+        ImGui::SetCursorScreenPos(sa);
+        if (ImGui::InvisibleButton("##nexussite", ImVec2(bw, lh))) OpenUrl(Credits::kSiteUrl);
+        const bool sh = ImGui::IsItemHovered();
+        const float shv = Anim(ImGui::GetItemID(), sh ? 1.f : 0.f);
+        if (sh) { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand); ImGui::SetTooltip("%s", Credits::kSiteUrl); }
+        const ImVec2 sb(sa.x + bw, sa.y + lh);
+        dl->AddRectFilled(sa, sb, IM_COL32(0, 0, 0, (int)(50 + 40 * shv)), 8.f);
+        dl->AddRect(sa, sb, IM_COL32(255, 255, 255, (int)(24 + 50 * shv)), 8.f);
+        const char* t = "Site web  nexusmcbe.net";
+        const ImVec2 ts = Measure(g_fSmall, t);
+        Text(dl, g_fSmall, ImVec2((sa.x + sb.x - ts.x) * 0.5f - 5.f, (sa.y + sb.y - ts.y) * 0.5f), LerpCol(IM_COL32(230, 215, 240, 255), IM_COL32_WHITE, shv), t);
+        const ImU32 ac = LerpCol(IM_COL32(230, 215, 240, 255), IM_COL32_WHITE, shv);
+        const ImVec2 e((sa.x + sb.x + ts.x) * 0.5f + 4.f, (sa.y + sb.y) * 0.5f);
+        dl->AddLine(ImVec2(e.x - 3.f, e.y + 3.f), ImVec2(e.x + 3.f, e.y - 3.f), ac, 1.3f);
+        dl->AddLine(ImVec2(e.x - 1.f, e.y - 3.f), ImVec2(e.x + 3.f, e.y - 3.f), ac, 1.3f);
+        dl->AddLine(ImVec2(e.x + 3.f, e.y - 3.f), ImVec2(e.x + 3.f, e.y + 1.f), ac, 1.3f);
+    }
 
     // Modes de jeu (entre le texte et le bouton, si la place le permet)
     if (st.ok && !st.games.empty()) {
@@ -969,15 +989,12 @@ static void SettingsPage(App& app) {
     dl->AddLine(ImVec2(p.x + pad, p.y + headH - 0.5f), ImVec2(p.x + W - pad, p.y + headH - 0.5f), kLine);
     {   // boutons de liens a droite de l'en-tete
         const ImVec2 bs(108.f, 34.f);
-        ImGui::SetCursorScreenPos(ImVec2(p.x + W - pad - bs.x * 3.f - 16.f, p.y + (headH - bs.y) * 0.5f));
+        ImGui::SetCursorScreenPos(ImVec2(p.x + W - pad - bs.x * 2.f - 8.f, p.y + (headH - bs.y) * 0.5f));
         if (GhostButton("Discord##cred", bs)) OpenUrl(Credits::kDiscordUrl);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Credits::kDiscordUrl);
         ImGui::SameLine(0, 8);
         if (GhostButton("GitHub##cred", bs)) OpenUrl(Credits::kRepoUrl);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Credits::kRepoUrl);
-        ImGui::SameLine(0, 8);
-        if (GhostButton("Site web##cred", bs)) OpenUrl(Credits::kSiteUrl);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Credits::kSiteUrl);
     }
 
     static const ImU32 kAv[][2] = { { IM_COL32(167, 139, 250, 255), IM_COL32(236, 72, 153, 255) },
