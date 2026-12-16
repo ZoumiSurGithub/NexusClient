@@ -519,6 +519,7 @@ void Config::LoadSettings() {
     s.hiveSessionBgAlpha = ReadFloat(f_, L"hive_session", L"bg_transparency", s.hiveSessionBgAlpha);
     s.hiveSessionXp = ReadInt(f_, L"hive_session", L"xp", s.hiveSessionXp) != 0;
     s.nexusName = ReadStr(f_, L"nexus", L"name", s.nexusName.c_str());
+    s.nexusApiKey = ReadStr(f_, L"nexus", L"api_key", s.nexusApiKey.c_str());
     s.nexusOnlyOnNexus = ReadInt(f_, L"nexus", L"only_on_nexus", s.nexusOnlyOnNexus) != 0;
     s.nexusPromo = ReadInt(f_, L"nexus", L"promo", s.nexusPromo) != 0;
     s.nexusStatsEnabled = ReadInt(f_, L"nexus", L"enabled", s.nexusStatsEnabled) != 0;
@@ -887,6 +888,7 @@ void Config::SaveSettings() {
     WriteVal(f_, L"hive_session", L"bg_transparency", n(s.hiveSessionBgAlpha));
     WriteVal(f_, L"hive_session", L"xp", b(s.hiveSessionXp));
     WriteVal(f_, L"nexus", L"name", std::wstring(s.nexusName.begin(), s.nexusName.end()));   // pseudo ASCII
+    WriteVal(f_, L"nexus", L"api_key", std::wstring(s.nexusApiKey.begin(), s.nexusApiKey.end()));   // cle ASCII
     WriteVal(f_, L"nexus", L"only_on_nexus", b(s.nexusOnlyOnNexus));
     WriteVal(f_, L"nexus", L"promo", b(s.nexusPromo));
     WriteVal(f_, L"nexus", L"enabled", b(s.nexusStatsEnabled));

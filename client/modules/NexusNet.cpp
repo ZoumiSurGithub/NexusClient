@@ -106,7 +106,8 @@ namespace {
     }
 
     // GET https://<host><path>. maxBytes : taille maximale acceptee.
-    Response HttpGet(const std::wstring& host, const std::wstring& path, const std::string& etag, size_t maxBytes) {
+    Response HttpGet(const std::wstring& host, const std::wstring& path, const std::string& etag, size_t maxBytes,
+                     const std::string& bearer = std::string()) {
         Response r;
         HINTERNET ses = WinHttpOpen(L"NexusClient/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
@@ -117,6 +118,7 @@ namespace {
                                                  WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
         std::wstring headers;
         if (!etag.empty()) headers = L"If-None-Match: " + std::wstring(etag.begin(), etag.end()) + L"\r\n";
+        if (!bearer.empty()) headers += L"Authorization: Bearer " + std::wstring(bearer.begin(), bearer.end()) + L"\r\n";
         if (req && WinHttpSendRequest(req, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
                                       headers.empty() ? 0 : (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
             WinHttpReceiveResponse(req, nullptr)) {
@@ -183,6 +185,9 @@ namespace {
     };
 
     std::mutex g_mutex;
+    // Cle d'API perso (page Compte de nexusmcbe.net) : envoyee seulement pour ta propre fiche.
+    // Copiee ici par le fil de rendu (GetPlayer) ; jamais ecrite dans le journal.
+    std::string g_apiKey, g_apiKeyFor;
     NexusNet::Status g_status;
     Slot g_statusSlot;
     std::map<std::string, NexusNet::Player> g_players;       // cle : pseudo en minuscules
@@ -222,11 +227,11 @@ namespace {
     }
 
     // Requete vers l'API. Gere la limite (429), l'en-tete Date et le 304 (ETag).
-    Response Api(const std::string& path, const std::string& etag) {
+    Response Api(const std::string& path, const std::string& etag, const std::string& bearer = std::string()) {
         std::string full = "/api/v1" + path;
         full += (full.find('?') == std::string::npos ? "?" : "&");
         full += "format=text";
-        Response r = HttpGet(L"nexusmcbe.net", std::wstring(full.begin(), full.end()), etag, 1u << 20);
+        Response r = HttpGet(L"nexusmcbe.net", std::wstring(full.begin(), full.end()), etag, 1u << 20, bearer);
         if (r.serverDate > 0.0) g_clockSkew = r.serverDate - static_cast<double>(std::time(nullptr));
         if (r.code == 429) {
             const DWORD wait = std::clamp<DWORD>(r.retryAfter ? r.retryAfter : 30, 5, 300);
@@ -298,6 +303,7 @@ namespace {
         m.zoneTo = ParseCircle(mf, "zone.to");
         m.closeStart = Int(mf, { "zone.closeStart" }, 0);
         m.closeEnd = Int(mf, { "zone.closeEnd" }, 0);
+        m.priv = Bool(mf, { "private" }, false);
         if (Find(mf, { "airship.from.x" }) && Find(mf, { "airship.to.x" })) {
             m.airship = true;
             m.airFromX = (float)Dbl(mf, { "airship.from.x" }, 0.0);
@@ -464,8 +470,13 @@ namespace {
             Store(g_status, g_statusSlot, r, &ParseStatus);
         } else if (job.rfind("player:", 0) == 0) {
             const std::string name = job.substr(7), key = Lower(name);
-            std::string etag; { std::lock_guard l(g_mutex); etag = g_playerSlots[key].etag; }
-            const Response r = Api("/player/" + UrlEncode(name), etag);
+            std::string etag, bearer;
+            {
+                std::lock_guard l(g_mutex);
+                etag = g_playerSlots[key].etag;
+                if (!g_apiKey.empty() && key == g_apiKeyFor) bearer = g_apiKey;
+            }
+            const Response r = Api("/player/" + UrlEncode(name), etag, bearer);
             std::lock_guard l(g_mutex);
             NexusNet::Player& p = g_players[key];
             Store(p, g_playerSlots[key], r, &ParsePlayer);
@@ -603,7 +614,15 @@ NexusNet::Player NexusNet::GetPlayer(const std::string& name, unsigned maxAgeMs)
     Player out;
     if (!ValidName(name)) { out.state = State::NotFound; out.name = name; return out; }
     const std::string key = Lower(name);
+    const std::string me = Lower(MyName());
+    std::string apiKey = Config::GetSettings().nexusApiKey;
+    for (char c : apiKey)                                   // rien d'autre ne va dans l'en-tete
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_' && c != '.') { apiKey.clear(); break; }
     std::lock_guard lock(g_mutex);
+    if (apiKey != g_apiKey || me != g_apiKeyFor) {
+        if (apiKey != g_apiKey) g_playerSlots[me].etag.clear();   // nouvelle cle : reponse complete
+        g_apiKey = apiKey; g_apiKeyFor = me;
+    }
     Player& p = g_players[key];
     Slot& slot = g_playerSlots[key];
     if (Due(slot, maxAgeMs)) {
