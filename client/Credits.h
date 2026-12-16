@@ -10,15 +10,19 @@ namespace Credits {
         const char* role;   // role en quelques mots
         const char* what;   // ce qu'il a apporte
         const char* url;    // lien ouvert au clic (GitHub, site...)
+        const char* avatar; // image de profil (PNG/JPG), telechargee par le launcher et le menu
     };
     constexpr const char* kRepoUrl = "https://github.com/ZoumiSurGithub/NexusClient";
     constexpr const char* kSiteUrl = "https://nexusmcbe.net";
     constexpr const char* kDiscordUrl = "https://discord.gg/9Z5tJ7vBaf";
     // Dans l'ordre d'affichage.
     constexpr Person kPeople[] = {
-        { "Zoumi",              "Créateur",   "Idée, direction, signatures du jeu et tests", "https://github.com/ZoumiSurGithub" },
-        { "Claude (Anthropic)", "Code",       "Launcher, DLL, menu et modules",              "https://claude.ai" },
-        { "OnixClient",         "Versions",   "Liste des versions et paquets de Minecraft",  "https://github.com/OnixClient/onix_compatible_appx" },
+        { "Zoumi",              "Créateur",   "Idée, direction, signatures du jeu et tests", "https://github.com/ZoumiSurGithub",
+          "https://github.com/ZoumiSurGithub.png?size=128" },
+        { "Claude (Anthropic)", "Code",       "Launcher, DLL, menu et modules",              "https://claude.ai",
+          "https://github.com/anthropics.png?size=128" },
+        { "OnixClient",         "Versions",   "Liste des versions et paquets de Minecraft",  "https://github.com/OnixClient/onix_compatible_appx",
+          "https://github.com/OnixClient.png?size=128" },
     };
     constexpr int kPeopleCount = (int)(sizeof(kPeople) / sizeof(kPeople[0]));
 }

@@ -1780,6 +1780,21 @@ namespace {
             for (int i = 0; i < Credits::kPeopleCount; ++i) {
                 const Credits::Person& pp = Credits::kPeople[i];
                 RowLabel(pp.role);
+                {   // avatar rond (texture du jeu ; dans la fenetre detachee : initiale)
+                    const float as = ImGui::GetFrameHeight() - 2.f;
+                    const ImVec2 ap = ImGui::GetCursorScreenPos() + ImVec2(0.f, 1.f);
+                    ImDrawList* adl = ImGui::GetWindowDrawList();
+                    const unsigned long long tex = (pp.avatar && !DetachedMenu::IsDetached()) ? NexusNet::GetTexture(pp.avatar) : 0;
+                    if (tex) adl->AddImageRounded((ImTextureID)tex, ap, ap + ImVec2(as, as), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, as * 0.5f);
+                    else {
+                        adl->AddCircleFilled(ap + ImVec2(as * 0.5f, as * 0.5f), as * 0.5f, U32(Accent(0.35f)), 24);
+                        const char ini[2] = { pp.name[0], 0 };
+                        const ImVec2 ts = ImGui::CalcTextSize(ini);
+                        adl->AddText(ap + ImVec2((as - ts.x) * 0.5f, (as - ts.y) * 0.5f), IM_COL32_WHITE, ini);
+                    }
+                    ImGui::Dummy({ as, as });
+                    ImGui::SameLine(0.f, 8.f);
+                }
                 if (ImGui::TextLink(pp.name)) ShellExecuteA(nullptr, "open", pp.url, nullptr, nullptr, SW_SHOWNORMAL);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", pp.what, pp.url);
             }

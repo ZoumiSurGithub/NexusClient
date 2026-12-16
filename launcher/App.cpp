@@ -425,9 +425,16 @@ struct App {
     std::atomic<bool> nexusLoaded{ false };       // au moins une reponse (ou un echec) recue
     mutable std::mutex nexusMx;
     Launcher::NexusStatus nexus;
+    std::wstring avatars[8];                      // chemins des avatars des credits (cache)
+    std::atomic<bool> avatarsReady{ false };
 
     void StartNexusStatus() {
         nexusThread = std::thread([this] {
+            // Avatars des credits (une fois au demarrage)
+            for (int i = 0; i < Credits::kPeopleCount && i < 8 && !quitting; ++i)
+                if (Credits::kPeople[i].avatar && *Credits::kPeople[i].avatar)
+                    avatars[i] = Launcher::FetchImage(cfg, Credits::kPeople[i].avatar, L"avatar_" + std::to_wstring(i) + L".img", log);
+            avatarsReady = true;
             ULONGLONG next = 0;
             while (!quitting) {
                 // pas de requete pendant que le launcher est cache (Minecraft en cours)
@@ -1001,12 +1008,18 @@ static void SettingsPage(App& app) {
         // avatar : pastille degradee avec l'initiale
         const float r = 20.f; const ImVec2 c(a.x + 14.f + r, (a.y + b.y) * 0.5f);
         const ImU32* av = kAv[i % 4];
-        const int v0 = dl->VtxBuffer.Size;
-        dl->AddCircleFilled(c, r, IM_COL32_WHITE, 32);
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), av[0], av[1]);
-        const std::string ini(pp.name, 1);
-        const ImVec2 is = Measure(g_fTitle, ini.c_str());
-        Text(dl, g_fTitle, ImVec2(c.x - is.x * 0.5f, c.y - is.y * 0.5f), IM_COL32_WHITE, ini.c_str());
+        const LogoTex* pic = (app.avatarsReady && i < 8 && !app.avatars[i].empty()) ? &GetLogo(app.avatars[i]) : nullptr;
+        if (pic && pic->srv) {   // vraie image de profil, ronde
+            dl->AddImageRounded((ImTextureID)pic->srv, ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, r);
+            dl->AddCircle(c, r, WithAlpha(av[0], 0.8f), 32, 1.5f);
+        } else {                 // en attendant (ou hors ligne) : initiale sur degrade
+            const int v0 = dl->VtxBuffer.Size;
+            dl->AddCircleFilled(c, r, IM_COL32_WHITE, 32);
+            ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), av[0], av[1]);
+            const std::string ini(pp.name, 1);
+            const ImVec2 is = Measure(g_fTitle, ini.c_str());
+            Text(dl, g_fTitle, ImVec2(c.x - is.x * 0.5f, c.y - is.y * 0.5f), IM_COL32_WHITE, ini.c_str());
+        }
         // nom + role (pastille) + apport
         const float tx = c.x + r + 14.f, maxW = b.x - tx - 30.f;
         const float ny = a.y + (tileH - 8.f) * 0.5f - F(g_fSemi)->FontSize - 1.f;

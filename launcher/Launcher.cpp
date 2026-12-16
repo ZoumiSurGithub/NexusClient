@@ -441,6 +441,13 @@ NexusStatus FetchNexusStatus(const Config& cfg, Log& log) {
     return out;
 }
 
+std::wstring FetchImage(const Config& cfg, const std::string& url, const std::wstring& name, Log& log) {
+    std::error_code ec; fs::create_directories(cfg.cacheDir, ec);
+    const fs::path file = cfg.cacheDir / name;
+    if (!HttpDownload(ToWide(url), file, log, true)) return {};
+    return file.wstring();
+}
+
 std::wstring ConnectUri(const ServerShortcut& s) {
     return L"minecraft://connect/?serverUrl=" + s.address + L"&serverPort=" + std::to_wstring(s.port);
 }
