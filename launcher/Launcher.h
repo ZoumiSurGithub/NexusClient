@@ -118,6 +118,9 @@ struct NexusGame   { std::string name, state; int players = -1; bool online = fa
 struct NexusStatus { bool ok = false; int online = -1; std::vector<NexusGame> games; };
 NexusStatus FetchNexusStatus(const Config& cfg, Log& log);
 
+// Telecharge une image (avatar des credits...) dans le cache ; renvoie son chemin, vide si echec.
+std::wstring FetchImage(const Config& cfg, const std::string& url, const std::wstring& name, Log& log);
+
 // Choisit la premiere build compatible avec la version MC donnee (nullptr si aucune).
 const ClientBuild* FindClientForMc(const std::vector<ClientBuild>& clients, const McVersion& mc);
 
