@@ -147,6 +147,22 @@ namespace {
 
         if (ImGui::GetCurrentContext()) {
             HWND gw = InputHook::Window();
+            // Ctrl+V : le backend ImGui relit Ctrl via GetKeyState, que ce hook masque -> il ne voit
+            // jamais le raccourci. On colle donc ici le texte du presse-papiers, caractere par caractere.
+            if (down && vk == 'V' && (g_kb[VK_CONTROL] & 0x80) && !(g_kb[VK_MENU] & 0x80)) {
+                if (OpenClipboard(nullptr)) {
+                    if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
+                        if (const auto* txt = static_cast<const WCHAR*>(GlobalLock(h))) {
+                            for (int i = 0; txt[i] && i < 1024; ++i)
+                                if (txt[i] >= 0x20 && txt[i] != 0x7F)
+                                    InputHook::QueueMessage(gw, WM_CHAR, static_cast<WPARAM>(txt[i]), 0);
+                            GlobalUnlock(h);
+                        }
+                    }
+                    CloseClipboard();
+                }
+                return 1;
+            }
             InputHook::QueueMessage(gw, down ? WM_KEYDOWN : WM_KEYUP, vk, 0);   // touches (fleches, retour, entree...)
             if (down) {
                 WCHAR buf[8] = {};

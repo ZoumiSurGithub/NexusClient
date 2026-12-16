@@ -957,7 +957,18 @@ namespace {
     void NexusCommon(Settings& s) {
         NameRow("##nexusname", s.nexusName, s.hiveName, "(comme pour The Hive)");
         RowLabel("Clé d'API");
-        ImGui::InputTextWithHint("##nexusapikey", "Facultative", &s.nexusApiKey, ImGuiInputTextFlags_Password);
+        {
+            const float bw = ImGui::CalcTextSize("Coller").x + ImGui::GetStyle().FramePadding.x * 2.f;
+            ImGui::SetNextItemWidth(-(bw + ImGui::GetStyle().ItemSpacing.x));
+            ImGui::InputTextWithHint("##nexusapikey", "Facultative", &s.nexusApiKey, ImGuiInputTextFlags_Password);
+            ImGui::SameLine();
+            if (ImGui::Button("Coller##nexusapikey")) {
+                std::string k = ImGui::GetClipboardText() ? ImGui::GetClipboardText() : "";
+                while (!k.empty() && std::isspace(static_cast<unsigned char>(k.back()))) k.pop_back();
+                while (!k.empty() && std::isspace(static_cast<unsigned char>(k.front()))) k.erase(k.begin());
+                if (!k.empty()) s.nexusApiKey = k;
+            }
+        }
         ImGui::PushTextWrapPos(0.f);
         if (s.nexusApiKey.empty()) {
             ImGui::TextDisabled("Crée ta clé sur nexusmcbe.net, page Compte (compte lié avec /link en jeu).");
