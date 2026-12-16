@@ -559,7 +559,7 @@ void Config::LoadSettings() {
     s.nexusMapNextZone = ReadInt(f_, L"nexus_map", L"next_zone", s.nexusMapNextZone) != 0;
     s.nexusMapAirship = ReadInt(f_, L"nexus_map", L"airship", s.nexusMapAirship) != 0;
     s.nexusMapMe = ReadInt(f_, L"nexus_map", L"me", s.nexusMapMe) != 0;
-    s.nexusMapZoom = ReadFloat(f_, L"nexus_map", L"zoom", s.nexusMapZoom);
+    s.nexusMapZoom = ReadFloat(f_, L"nexus_map", L"zoom_v2", s.nexusMapZoom);
     s.nexusMapAllies = ReadInt(f_, L"nexus_map", L"allies", s.nexusMapAllies) != 0;
     s.nexusMapInfoPlayers = ReadInt(f_, L"nexus_map", L"info_players", s.nexusMapInfoPlayers) != 0;
     s.nexusMapInfoTeam = ReadInt(f_, L"nexus_map", L"info_team", s.nexusMapInfoTeam) != 0;
@@ -925,7 +925,7 @@ void Config::SaveSettings() {
     WriteVal(f_, L"nexus_map", L"next_zone", b(s.nexusMapNextZone));
     WriteVal(f_, L"nexus_map", L"airship", b(s.nexusMapAirship));
     WriteVal(f_, L"nexus_map", L"me", b(s.nexusMapMe));
-    WriteVal(f_, L"nexus_map", L"zoom", n(s.nexusMapZoom));
+    WriteVal(f_, L"nexus_map", L"zoom_v2", n(s.nexusMapZoom));
     WriteVal(f_, L"nexus_map", L"allies", b(s.nexusMapAllies));
     WriteVal(f_, L"nexus_map", L"info_players", b(s.nexusMapInfoPlayers));
     WriteVal(f_, L"nexus_map", L"info_team", b(s.nexusMapInfoTeam));
