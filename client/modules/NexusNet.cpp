@@ -304,6 +304,7 @@ namespace {
         m.closeStart = Int(mf, { "zone.closeStart" }, 0);
         m.closeEnd = Int(mf, { "zone.closeEnd" }, 0);
         m.priv = Bool(mf, { "private" }, false);
+        m.positions = Str(mf, { "positions" });
         if (Find(mf, { "airship.from.x" }) && Find(mf, { "airship.to.x" })) {
             m.airship = true;
             m.airFromX = (float)Dbl(mf, { "airship.from.x" }, 0.0);
@@ -326,7 +327,8 @@ namespace {
             mate.down = Bool(t, { "down" });
             mate.bot = Bool(t, { "bot" });
             mate.kills = static_cast<int>(Int(t, { "kills" }));
-            if (Find(t, { "x" }) && Find(t, { "z" })) {
+            const std::string tx = Str(t, { "x" }), tz = Str(t, { "z" });
+            if (!tx.empty() && !tz.empty() && tx != "null" && tz != "null") {   // mort : jamais de position
                 mate.hasPos = true;
                 mate.x = static_cast<float>(Dbl(t, { "x" }, 0.0));
                 mate.z = static_cast<float>(Dbl(t, { "z" }, 0.0));
