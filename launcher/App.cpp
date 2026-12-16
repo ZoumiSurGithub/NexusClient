@@ -753,7 +753,7 @@ static void NexusNetworkCard(App& app, ImDrawList* dl, ImVec2 p, float W, float 
     dl->AddRect(a, b, IM_COL32(255, 255, 255, canJoin ? (int)(50 + 60 * hv) : 20), 12.f);
     {
         const char* big = "REJOINDRE";
-        const char* sub = "lance Minecraft et connecte";
+        const char* sub = "en un clic";
         const ImVec2 bs = Measure(g_fTitle, big), ss = Measure(g_fSmall, sub);
         const float th = bs.y + ss.y - 2.f, ty = (a.y + b.y - th) * 0.5f;
         const ImU32 tc = canJoin ? IM_COL32(40, 12, 40, 255) : IM_COL32(200, 198, 215, 160);
