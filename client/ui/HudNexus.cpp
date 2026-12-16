@@ -12,6 +12,7 @@
 #include <array>
 #include <cfloat>
 #include <cmath>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -40,8 +41,10 @@ namespace {
         p.br.winRate = 7.1f; p.br.killsPerGame = 0.86f;
         NexusNet::Match& m = p.match;
         m.present = true; m.game = "battle-royale"; m.gameName = "Battle Royale"; m.server = "battle-royale-2";
-        m.state = "playing"; m.mode = "solo"; m.alive = 17; m.total = 24; m.max = 24;
+        m.state = "playing"; m.mode = "duo"; m.alive = 17; m.total = 24; m.max = 24;
         m.duration = 412; m.zoneState = "closing"; m.zonePhase = 3; m.zoneSeconds = 38; m.kills = 4;
+        NexusNet::Match::Mate mate; mate.name = "Coequipier"; mate.kills = 2; mate.hasPos = true; mate.x = 95.f; mate.z = 20.f;
+        m.teammates.push_back(mate);
         m.updated = static_cast<long long>(NexusNet::ServerNow());
         return p;
     }
@@ -594,18 +597,34 @@ void Hud::RenderNexusMap(bool edit) {
     ImGui::Dummy({ size, top + size });
 
     dl->PushClipRect(p0, p1, true);
-    // Monde -> carte : X vers la droite, Z vers le bas (nord en haut, comme sur l'image du serveur)
+    // Ma position (ma propre position, lue comme le module Coordonnees)
+    float meX = 0.f, meY = 0.f, meZ = 0.f, mePitch = 0.f, meYaw = 0.f;
+    bool haveMe = !demo && HudKit::Camera(meX, meY, meZ, mePitch, meYaw);
+    if (demo) { meX = 60.f; meZ = 60.f; meYaw = 200.f; haveMe = true; }
+
+    // Monde -> carte : X vers la droite, Z vers le bas (nord en haut, comme sur l'image du serveur).
+    // Zoom > 1 : la vue est centree sur moi (bornee aux limites de l'ile).
     const float spanX = map.maxX - map.minX, spanZ = map.maxZ - map.minZ;
-    const float span = std::max(spanX, spanZ);
-    const float k = size / span;
-    const ImVec2 off = p0 + ImVec2((span - spanX) * 0.5f * k, (span - spanZ) * 0.5f * k);
-    auto W2M = [&](float x, float z) { return off + ImVec2((x - map.minX) * k, (z - map.minZ) * k); };
+    const float zoom = std::clamp(s.nexusMapZoom, 1.f, 6.f);
+    const float view = std::max(spanX, spanZ) / zoom;          // blocs visibles sur un cote
+    float cx = (map.minX + map.maxX) * 0.5f, cz = (map.minZ + map.maxZ) * 0.5f;
+    if (zoom > 1.01f && haveMe) {
+        const float hx = std::max(0.f, (spanX - view) * 0.5f), hz = std::max(0.f, (spanZ - view) * 0.5f);
+        cx = std::clamp(meX, (map.minX + map.maxX) * 0.5f - hx, (map.minX + map.maxX) * 0.5f + hx);
+        cz = std::clamp(meZ, (map.minZ + map.maxZ) * 0.5f - hz, (map.minZ + map.maxZ) * 0.5f + hz);
+    }
+    const float k = size / view;
+    const ImVec2 mid = p0 + ImVec2(size * 0.5f, size * 0.5f);
+    auto W2M = [&](float x, float z) { return mid + ImVec2((x - cx) * k, (z - cz) * k); };
 
     // Fond : image de l'ile (texture) ou ile stylisee
     const unsigned long long tex = demo ? 0 : NexusNet::GetTexture(map.imageUrl);
     dl->AddRectFilled(p0, p1, IM_COL32(24, 52, 86, 255));
     if (tex) dl->AddImage(static_cast<ImTextureID>(tex), W2M(map.minX, map.minZ), W2M(map.maxX, map.maxZ));
-    else if (demo) DrawDemoIsland(dl, p0, size);
+    else if (demo) {
+        const ImVec2 a = W2M(map.minX, map.minZ);
+        DrawDemoIsland(dl, a, std::max(spanX, spanZ) * k);
+    }
 
     // Tempete : tout ce qui est hors du cercle, violet translucide ; cercle blanc avec halo
     const NexusNet::Circle zone = LiveZone(map, now);
@@ -666,29 +685,115 @@ void Hud::RenderNexusMap(bool edit) {
         }
     }
 
-    // Moi : fleche a ma position (ma propre position, comme le module Coordonnees)
-    if (s.nexusMapMe) {
-        float ex = 0.f, ey = 0.f, ez = 0.f, pitch = 0.f, yaw = 0.f;
-        bool have = !demo && HudKit::Camera(ex, ey, ez, pitch, yaw);
-        if (demo) { ex = 60.f; ez = 60.f; yaw = 200.f; have = true; }
-        if (have) {
-            ImVec2 q = W2M(ex, ez);
-            q.x = std::clamp(q.x, p0.x + 6.f, p1.x - 6.f);
-            q.y = std::clamp(q.y, p0.y + 6.f, p1.y - 6.f);
-            // yaw Minecraft : 0 = sud (+Z), 90 = ouest (-X)
-            const float ry = yaw * 3.14159265f / 180.f;
-            const ImVec2 f(-std::sin(ry), std::cos(ry)), rt(-f.y, f.x);
-            const float L = 8.f * u;
-            const ImVec2 tip = q + f * L, l = q - f * (L * 0.7f) + rt * (L * 0.65f), r = q - f * (L * 0.7f) - rt * (L * 0.65f), back = q - f * (L * 0.3f);
-            dl->AddCircleFilled(q, L * 1.3f, AccentU(0.25f));
-            dl->AddTriangleFilled(tip, l, back, IM_COL32_WHITE);
-            dl->AddTriangleFilled(tip, back, r, IM_COL32_WHITE);
-            dl->AddPolyline(std::array<ImVec2, 4>{ tip, l, back, r }.data(), 4, AccentU(1.f), ImDrawFlags_Closed, std::max(1.f, 1.3f * u));
+    // Coequipiers : point de couleur + initiale (seulement si le serveur donne leur position)
+    static const ImU32 kMateCol[4] = { IM_COL32(80, 200, 255, 255), IM_COL32(110, 230, 120, 255),
+                                       IM_COL32(255, 150, 70, 255), IM_COL32(255, 110, 200, 255) };
+    if (s.nexusMapAllies) {
+        int i = 0;
+        for (const auto& mt : p.match.teammates) {
+            const ImU32 mc = kMateCol[i++ % 4];
+            if (!mt.hasPos || !mt.alive) continue;
+            ImVec2 q = W2M(mt.x, mt.z);
+            q.x = std::clamp(q.x, p0.x + 5.f * u, p1.x - 5.f * u);
+            q.y = std::clamp(q.y, p0.y + 5.f * u, p1.y - 5.f * u);
+            dl->AddCircleFilled(q, 5.5f * u, IM_COL32(15, 13, 25, 230));
+            dl->AddCircleFilled(q, 4.f * u, mt.down ? IM_COL32(255, 90, 90, 255) : mc);
+            const char ini[2] = { mt.name.empty() ? '?' : static_cast<char>(std::toupper(static_cast<unsigned char>(mt.name[0]))), 0 };
+            const ImVec2 ts = Measure(bf, 10.f * u, ini);
+            dl->AddText(bf, 10.f * u, q + ImVec2(-ts.x * 0.5f, -14.f * u) + ImVec2(1.f, 1.f), IM_COL32(0, 0, 0, 200), ini);
+            dl->AddText(bf, 10.f * u, q + ImVec2(-ts.x * 0.5f, -14.f * u), mc, ini);
         }
+    }
+
+    // Moi : fleche a ma position
+    if (s.nexusMapMe && haveMe) {
+        ImVec2 q = W2M(meX, meZ);
+        q.x = std::clamp(q.x, p0.x + 6.f, p1.x - 6.f);
+        q.y = std::clamp(q.y, p0.y + 6.f, p1.y - 6.f);
+        // yaw Minecraft : 0 = sud (+Z), 90 = ouest (-X)
+        const float ry = meYaw * 3.14159265f / 180.f;
+        const ImVec2 f(-std::sin(ry), std::cos(ry)), rt(-f.y, f.x);
+        const float L = 8.f * u;
+        const ImVec2 tip = q + f * L, l = q - f * (L * 0.7f) + rt * (L * 0.65f), r = q - f * (L * 0.7f) - rt * (L * 0.65f), back = q - f * (L * 0.3f);
+        dl->AddCircleFilled(q, L * 1.3f, AccentU(0.25f));
+        dl->AddTriangleFilled(tip, l, back, IM_COL32_WHITE);
+        dl->AddTriangleFilled(tip, back, r, IM_COL32_WHITE);
+        dl->AddPolyline(std::array<ImVec2, 4>{ tip, l, back, r }.data(), 4, AccentU(1.f), ImDrawFlags_Closed, std::max(1.f, 1.3f * u));
+    }
+    // Niveau de zoom, coin bas-droit
+    if (zoom > 1.01f) {
+        char zt[16]; snprintf(zt, sizeof(zt), "x%.1f", zoom);
+        for (char* ch = zt; *ch; ++ch) if (*ch == '.') *ch = ',';
+        const ImVec2 ts = Measure(bf, 10.5f * u, zt);
+        const ImVec2 zp = p1 - ts - ImVec2(9.f * u, 7.f * u);
+        dl->AddRectFilled(zp - ImVec2(4.f * u, 2.f * u), zp + ts + ImVec2(4.f * u, 2.f * u), IM_COL32(15, 13, 25, 200), 4.f * u);
+        dl->AddText(bf, 10.5f * u, zp, IM_COL32(255, 255, 255, 220), zt);
     }
     dl->PopClipRect();
     // Bordure de la carte
     dl->AddRect(p0 - ImVec2(1.f, 1.f), p1 + ImVec2(1.f, 1.f), Col(255, 255, 255, 0.22f), 3.f * u, 0, std::max(1.f, 1.f * u));
+
+    // Infos sous la carte : petites tuiles (joueurs restants, equipe, kills, duree)
+    {
+        const NexusNet::Match& m = p.match;
+        struct I { char v[24]; const char* label; ImU32 col; };
+        I it[4]; int n = 0;
+        if (s.nexusMapInfoPlayers && m.alive >= 0 && m.total > 0) {
+            I& t = it[n++]; snprintf(t.v, sizeof(t.v), "%d/%d", m.alive, m.total); t.label = "JOUEURS"; t.col = IM_COL32_WHITE;
+        }
+        if (s.nexusMapInfoTeam && !m.teammates.empty()) {
+            int alive = m.meAlive ? 1 : 0;
+            for (const auto& mt : m.teammates) alive += mt.alive ? 1 : 0;
+            const int tot = 1 + static_cast<int>(m.teammates.size());
+            I& t = it[n++]; snprintf(t.v, sizeof(t.v), "%d/%d", alive, tot); t.label = "ÉQUIPE";
+            t.col = alive == tot ? Col(110, 230, 130, 1.f) : alive > 0 ? Col(255, 190, 90, 1.f) : Col(255, 110, 110, 1.f);
+        }
+        if (s.nexusMapInfoKills && m.kills >= 0) {
+            I& t = it[n++]; snprintf(t.v, sizeof(t.v), "%d", m.kills); t.label = "KILLS"; t.col = m.kills > 0 ? Col(110, 230, 130, 1.f) : IM_COL32_WHITE;
+        }
+        if (s.nexusMapInfoTime && m.duration >= 0) {
+            long long d = m.duration;
+            if (m.state == "playing" && m.updated > 0) d += std::max(0LL, (long long)(now - m.updated));
+            I& t = it[n++]; Clock(d, t.v, sizeof(t.v)); t.label = "DURÉE"; t.col = IM_COL32_WHITE;
+        }
+        float extra = 0.f;
+        if (n) {
+            const float gap = 5.f * u, th = 38.f * u, tw = (size - gap * (n - 1)) / n;
+            const float ty = p1.y + 7.f * u;
+            for (int i = 0; i < n; ++i) {
+                const ImVec2 tp(p0.x + i * (tw + gap), ty);
+                dl->AddRectFilled(tp, tp + ImVec2(tw, th), Col(255, 255, 255, 0.055f), 6.f * u);
+                const ImVec2 vs = Measure(bf, 16.f * u, it[i].v), ls = Measure(bf, 9.5f * u, it[i].label);
+                dl->AddText(bf, 16.f * u, tp + ImVec2((tw - vs.x) * 0.5f, 4.f * u), it[i].col, it[i].v);
+                dl->AddText(bf, 9.5f * u, tp + ImVec2((tw - ls.x) * 0.5f, th - ls.y - 4.f * u), Col(255, 255, 255, 0.5f), it[i].label);
+            }
+            extra += 7.f * u + th;
+        }
+        // Coequipiers : nom, etat, kills
+        if (s.nexusMapInfoTeam && !m.teammates.empty()) {
+            float ry = p1.y + extra + 7.f * u;
+            int i = 0;
+            for (const auto& mt : m.teammates) {
+                const ImU32 mc = kMateCol[i++ % 4];
+                const float lh = 17.f * u;
+                dl->AddCircleFilled(ImVec2(p0.x + 5.f * u, ry + lh * 0.5f), 3.5f * u, mt.alive ? mc : Col(255, 255, 255, 0.25f));
+                dl->AddText(ImGui::GetFont(), 13.f * u, ImVec2(p0.x + 14.f * u, ry + 1.f * u),
+                            mt.alive ? IM_COL32_WHITE : Col(255, 255, 255, 0.4f), mt.name.c_str());
+                char st[32];
+                if (!mt.alive)      snprintf(st, sizeof(st), "éliminé");
+                else if (mt.down)   snprintf(st, sizeof(st), "à terre");
+                else if (mt.kills >= 0) snprintf(st, sizeof(st), "%d kill%s", mt.kills, mt.kills > 1 ? "s" : "");
+                else st[0] = 0;
+                const ImVec2 ts = Measure(ImGui::GetFont(), 12.f * u, st);
+                dl->AddText(ImGui::GetFont(), 12.f * u, ImVec2(p1.x - ts.x, ry + 2.f * u),
+                            mt.down ? Col(255, 120, 120, 1.f) : Col(255, 255, 255, 0.55f), st);
+                ry += lh;
+                extra += lh;
+            }
+            extra += 7.f * u;
+        }
+        if (extra > 0.f) ImGui::Dummy({ size, extra });
+    }
     EndCard(c, s.nexusMapBgAlpha);
     HudKit::End();
 }
