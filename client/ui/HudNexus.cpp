@@ -589,7 +589,7 @@ namespace {
             ImVec2 q(p0.x - gap - pw - 22.f * u, p0.y);
             const int rows = (m.alive >= 0) + (m.zonePhase > 0) + (m.kills >= 0) + (m.duration >= 0);
             const float ph = ((zoneText && zoneText[0]) ? 136.f : 90.f) * u + rows * 30.f * u + 4.f * u;
-            dl->AddRectFilled(q, q + ImVec2(pw, ph), Col(14, 12, 24, 0.92f), 12.f * u);
+            dl->AddRectFilled(q, q + ImVec2(pw, ph), Col(14, 12, 24, 0.72f), 12.f * u);
             dl->AddRect(q, q + ImVec2(pw, ph), AccentU(0.35f), 12.f * u, 0, std::max(1.f, u));
             ImVec2 c = q + ImVec2(16.f * u, 14.f * u);
             const float iw = pw - 32.f * u;
@@ -633,7 +633,7 @@ namespace {
             ImVec2 q(p1.x + gap + 22.f * u, p0.y);
             const int n = 1 + static_cast<int>(m.teammates.size());
             const float rh = 44.f * u, ph = 44.f * u + n * rh;
-            dl->AddRectFilled(q, q + ImVec2(pw, ph), Col(14, 12, 24, 0.92f), 12.f * u);
+            dl->AddRectFilled(q, q + ImVec2(pw, ph), Col(14, 12, 24, 0.72f), 12.f * u);
             dl->AddRect(q, q + ImVec2(pw, ph), AccentU(0.35f), 12.f * u, 0, std::max(1.f, u));
             ImVec2 c = q + ImVec2(16.f * u, 14.f * u);
             dl->AddText(bf, 12.f * u, c, Col(255, 255, 255, 0.5f), n > 1 ? "MON ÉQUIPE" : "MOI");
@@ -777,7 +777,7 @@ void Hud::RenderNexusMap(bool edit) {
     ImVec2 p0;
     if (big) {
         // Fond : tout l'ecran assombri, degrade violet tres leger
-        dl->AddRectFilled(ImVec2(0, 0), ds, IM_COL32(8, 6, 16, 215));
+        dl->AddRectFilled(ImVec2(0, 0), ds, IM_COL32(8, 6, 16, 120));   // le jeu reste visible derriere
         dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(ds.x, ds.y * 0.5f), AccentU(0.10f), AccentU(0.10f), AccentU(0.f), AccentU(0.f));
         p0 = ImVec2(std::floor((ds.x - size) * 0.5f), std::floor((ds.y - size) * 0.5f + 8.f * u));
         c.o = p0;
