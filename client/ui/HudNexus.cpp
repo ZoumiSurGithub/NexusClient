@@ -986,29 +986,6 @@ void Hud::RenderNexusMap(bool edit) {
             }
             extra += 7.f * u + th;
         }
-        // Coequipiers : nom, etat, kills
-        if (s.nexusMapInfoTeam && !m.teammates.empty()) {
-            float ry = p1.y + extra + 7.f * u;
-            int i = 0;
-            for (const auto& mt : m.teammates) {
-                const ImU32 mc = kMateCol[i++ % 4];
-                const float lh = 17.f * u;
-                dl->AddCircleFilled(ImVec2(p0.x + 5.f * u, ry + lh * 0.5f), 3.5f * u, mt.alive ? mc : Col(255, 255, 255, 0.25f));
-                dl->AddText(ImGui::GetFont(), 13.f * u, ImVec2(p0.x + 14.f * u, ry + 1.f * u),
-                            mt.alive ? IM_COL32_WHITE : Col(255, 255, 255, 0.4f), mt.name.c_str());
-                char st[32];
-                if (!mt.alive)      snprintf(st, sizeof(st), "éliminé");
-                else if (mt.down)   snprintf(st, sizeof(st), "à terre");
-                else if (mt.kills >= 0) snprintf(st, sizeof(st), "%d kill%s", mt.kills, mt.kills > 1 ? "s" : "");
-                else st[0] = 0;
-                const ImVec2 ts = Measure(ImGui::GetFont(), 12.f * u, st);
-                dl->AddText(ImGui::GetFont(), 12.f * u, ImVec2(p1.x - ts.x, ry + 2.f * u),
-                            (!mt.alive || mt.down) ? Col(255, 120, 120, 1.f) : Col(255, 255, 255, 0.55f), st);
-                ry += lh;
-                extra += lh;
-            }
-            extra += 7.f * u;
-        }
         if (extra > 0.f) ImGui::Dummy({ size, extra });
     }
     if (big) { ImGui::End(); return; }
