@@ -1,5 +1,32 @@
 # Outils
 
+## `fix_offsets.py` : réparer `offsets.ini` tout seul après une mise à jour
+
+C'est ce que lance `verifier.bat` (dépôt privé NexusOffsets). Tant que tout est `OK`, il
+enregistre une **référence** de la version (octets des fonctions visées, chaînes, endroits
+où les offsets de champs et index de vtable sont utilisés) dans `references/`. Après une
+mise à jour de Minecraft, il compare la nouvelle version à cette référence :
+
+- chaque signature `INTROUVABLE` / `AMBIGUE` est retrouvée (même forme d'instructions,
+  registres ignorés, mêmes chaînes, même voisinage que les signatures encore valides),
+  puis une nouvelle signature unique est générée au même endroit (`call:` / `ref:` gardés) ;
+- `actor_resolver_rva` est revérifiée et recalculée si la fonction a bougé ;
+- les offsets de champs et index de vtable sont relus dans les instructions équivalentes
+  (`MODIFIE` = changé et sûr, `A_VERIFIER` = pas assez d'indices : à voir en jeu) ;
+- `offsets.ini` est réécrit (commentaires gardés, ancien fichier en `.bak`), revérifié, et
+  la référence de la nouvelle version est enregistrée.
+
+```powershell
+python -m pip install iced-x86          # une fois (desassembleur)
+python tools/fix_offsets.py auto --ini offsets.ini --refs references --process
+python tools/fix_offsets.py repair --ini offsets.ini --refs references --process --dry-run
+```
+
+Les références contiennent des octets du jeu et les offsets : elles vont dans le dépôt
+**privé** NexusOffsets, jamais ici. Il faut une référence d'une version qui marchait :
+la toute première se prend quand tout est `OK`, avant la mise à jour suivante.
+Tests : `python -m unittest discover tools/tests` (faux jeu compilé avec MinGW).
+
 ## `check_offsets.py` : vérifier `offsets.ini` contre une version du jeu
 
 Après une mise à jour de Minecraft, lance-le avant de publier : il dit quelles signatures

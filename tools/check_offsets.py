@@ -147,6 +147,7 @@ class Image:
     text: Section
     text_bytes: bytes
     reader: object = field(repr=False, default=None)  # fn(rva, n) -> bytes
+    pdata: tuple[int, int] = (0, 0)   # repertoire d'exceptions (RVA, taille) : limites des fonctions
 
     def section_of(self, rva: int) -> Section | None:
         for s in self.sections:
@@ -160,6 +161,15 @@ class Image:
             o = rva - t.rva
             return self.text_bytes[o:o + n]
         return self.reader(rva, n)
+
+
+def exception_dir(read_at) -> tuple[int, int]:
+    """(RVA, taille) de .pdata (data directory 3), (0, 0) si absent."""
+    e_lfanew = struct.unpack_from("<I", read_at(0, 0x40), 0x3C)[0]
+    nt = read_at(e_lfanew, 0x108)
+    if struct.unpack_from("<I", nt, 24 + 108)[0] <= 3:   # NumberOfRvaAndSizes
+        return 0, 0
+    return struct.unpack_from("<II", nt, 24 + 112 + 3 * 8)
 
 
 def parse_headers(read_at) -> tuple[int, list[Section]]:
@@ -214,7 +224,7 @@ def load_file(path: str) -> Image:
             return b""
         return read_at(s.raw_off + (rva - s.rva), min(n, s.raw_size - (rva - s.rva)))
 
-    return Image(path, size_of_image, sections, text, text_bytes, reader)
+    return Image(path, size_of_image, sections, text, text_bytes, reader, exception_dir(read_at))
 
 
 def load_process(name: str) -> Image:
@@ -298,7 +308,7 @@ def load_process(name: str) -> Image:
     text = pick_text(sections)
     text_bytes = read_mem(base + text.rva, text.vsize)
     return Image(f"{name} (PID {pid})", size_of_image, sections, text, text_bytes,
-                 lambda rva, n: read_mem(base + rva, n))
+                 lambda rva, n: read_mem(base + rva, n), exception_dir(lambda off, n: read_mem(base + off, n)))
 
 
 def file_version(img: Image) -> str | None:
