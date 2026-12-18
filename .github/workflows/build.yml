@@ -13,3 +13,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: cmake -B build -A x64
       - run: cmake --build build --config Release
+
+  # Outils Python (check_offsets / fix_offsets) testes sur un faux jeu compile avec MinGW
+  outils:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64
+      - run: python3 -m pip install iced-x86
+      - run: python3 -m unittest discover -v tools/tests

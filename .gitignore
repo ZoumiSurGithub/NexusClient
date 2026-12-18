@@ -17,3 +17,5 @@ featured.sample.json
 # Guides internes : gardes en local, pas publies
 PUBLIER.md
 JOUEURS.md
+
+__pycache__/
