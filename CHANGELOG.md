@@ -2,6 +2,16 @@
 
 Chaque version publiée doit avoir sa section ici **avant** de pousser le tag : c'est ce texte que les joueurs voient dans le launcher au moment de la mise à jour (une ligne par point).
 
+## [0.3.0] - 2026-12-18
+
+- La grande carte Battle Royale (touche M) passe en plein écran : quadrillage, zone et chrono, joueurs en vie, ton équipe et le trajet jusqu'à la zone
+- Correction du crash au début d'une partie Battle Royale et au retour au lobby sur Nexus Network
+- Boost FPS : eau, lave, feu, portails et autres textures animées figées, plus d'effet lumineux sur l'eau (caustiques, reflets), et 17 particules décoratives en moins (flammes de torche et de bougie, bulles, éclaboussures…)
+- Launcher : la page des versions affiche le dossier où Minecraft est installé
+- Launcher : infobulles au style Nexus
+- Launcher : carte Nexus Network avec le lien du site sous REJOINDRE
+- Crédits : vraies photos de profil dans le launcher et le menu
+
 ## [0.2.0] - 2026-12-16
 
 - Nexus Network, le serveur de Nexus, a sa page dans le menu (INSER) : joueurs connectés, jeux ouverts, classements, ta fiche et un bouton pour l'ajouter à Minecraft
