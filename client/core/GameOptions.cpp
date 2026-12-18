@@ -169,9 +169,12 @@ int GameOptions::SyncFile(const fs::path& optionsTxt,
 }
 
 // ---- Pack de ressources "Nexus Boost FPS" ----------------------------------------------
-// Ne contient que des particules vanilla redefinies sans aucune particule : uniquement des effets
-// decoratifs (feuilles qui tombent, fumee de feu de camp, gouttes, lucioles, pluie qui eclabousse...).
-// Les particules utiles au jeu (coups critiques, totem, potions, colonnes de bulles) sont gardees.
+// - Particules vanilla decoratives redefinies sans aucune particule (feuilles qui tombent, fumees,
+//   gouttes, lucioles, pluie, flammes de torche, portails...). Les particules utiles au jeu (coups
+//   critiques, totem, potions, colonnes de bulles, perles de l'Ender) sont gardees.
+// - Textures animees figees sur leur 1re image (eau, lave, feu, magma, algues, portail, lanternes...)
+//   via flipbook_textures.json. Les colonnes de bulles gardent leur animation (info utile).
+// Aucun fichier Mojang n'est copie : tout est genere ici.
 namespace {
     constexpr const char* kPackUuid   = "6e3f2a51-9b7c-4d0e-8a1f-3c5b7d9e2f40";
     constexpr const char* kModuleUuid = "b2d4f6a8-1c3e-4f5a-9b7d-0e2c4a6f8d13";
@@ -191,17 +194,83 @@ namespace {
         "minecraft:obsidian_tear_particle", "minecraft:redstone_wire_dust_particle",
         "minecraft:redstone_torch_dust_particle", "minecraft:redstone_ore_dust_particle",
         "minecraft:redstone_repeater_dust_particle", "minecraft:lava_particle",
-        "minecraft:water_wake_particle",
+        "minecraft:water_wake_particle", "minecraft:water_splash_particle",
+        "minecraft:basic_bubble_particle", "minecraft:portal_east_west", "minecraft:portal_north_south",
+        "minecraft:enchanting_table_particle", "minecraft:conduit_particle", "minecraft:endrod",
+        "minecraft:end_chest", "minecraft:glow_particle", "minecraft:wax_particle",
+        "minecraft:electric_spark_particle", "minecraft:sculk_charge_particle",
+        "minecraft:sculk_charge_pop_particle", "minecraft:small_flame_particle",
+        "minecraft:candle_flame_particle", "minecraft:water_evaporation_actor_emitter",
     };
+
+    // Textures animees a figer : { flipbook_texture, atlas_tile, replicate (0 = absent) }.
+    struct Flipbook { const char* texture; const char* tile; int replicate; };
+    const Flipbook kFrozenTextures[] = {
+        { "textures/blocks/water_still_grey", "still_water_grey", 0 },
+        { "textures/blocks/water_flow_grey", "flowing_water_grey", 2 },
+        { "textures/blocks/cauldron_water", "cauldron_water", 0 },
+        { "textures/blocks/lava_still", "still_lava", 0 },
+        { "textures/blocks/lava_flow", "flowing_lava", 2 },
+        { "textures/blocks/magma", "magma", 0 },
+        { "textures/blocks/fire_0", "fire_0", 0 },
+        { "textures/blocks/fire_1", "fire_1", 0 },
+        { "textures/blocks/soul_fire_0", "soul_fire_0", 0 },
+        { "textures/blocks/soul_fire_1", "soul_fire_1", 0 },
+        { "textures/blocks/campfire", "campfire_fire", 0 },
+        { "textures/blocks/campfire_log_lit", "campfire_log_lit", 0 },
+        { "textures/blocks/soul_campfire", "soul_campfire_fire", 0 },
+        { "textures/blocks/soul_campfire_log_lit", "soul_campfire_log_lit", 0 },
+        { "textures/blocks/portal", "portal", 0 },
+        { "textures/blocks/sea_lantern", "sea_lantern", 0 },
+        { "textures/blocks/prismarine_rough", "prismarine", 0 },
+        { "textures/blocks/kelp_a", "kelp_a", 0 },
+        { "textures/blocks/kelp_b", "kelp_b", 0 },
+        { "textures/blocks/kelp_c", "kelp_c", 0 },
+        { "textures/blocks/kelp_d", "kelp_d", 0 },
+        { "textures/blocks/kelp_top", "kelp_top", 0 },
+        { "textures/blocks/kelp_top_bulb", "kelp_top_bulb", 0 },
+        { "textures/blocks/seagrass", "seagrass_short", 0 },
+        { "textures/blocks/seagrass_doubletall_bottom_a", "seagrass_tall_bot_a", 0 },
+        { "textures/blocks/seagrass_doubletall_bottom_b", "seagrass_tall_bot_b", 0 },
+        { "textures/blocks/seagrass_doubletall_top_a", "seagrass_tall_top_a", 0 },
+        { "textures/blocks/seagrass_doubletall_top_b", "seagrass_tall_top_b", 0 },
+        { "textures/blocks/lantern", "lantern", 0 },
+        { "textures/blocks/soul_lantern", "soul_lantern", 0 },
+        { "textures/blocks/copper_lantern", "copper_lantern", 0 },
+        { "textures/blocks/exposed_copper_lantern", "exposed_copper_lantern", 0 },
+        { "textures/blocks/weathered_copper_lantern", "weathered_copper_lantern", 0 },
+        { "textures/blocks/oxidized_copper_lantern", "oxidized_copper_lantern", 0 },
+        { "textures/blocks/blast_furnace_front_on", "blast_furnace_front_on", 0 },
+        { "textures/blocks/smoker_front_on", "smoker_front_on", 0 },
+        { "textures/blocks/stonecutter2_saw", "stonecutter2_saw", 0 },
+        { "textures/blocks/huge_fungus/crimson_log_side", "crimson_log_side", 0 },
+        { "textures/blocks/huge_fungus/warped_stem_side", "warped_stem_side", 0 },
+        { "textures/blocks/sculk", "sculk", 0 },
+        { "textures/blocks/sculk_vein", "sculk_vein", 0 },
+    };
+
+    std::string FlipbookJson() {
+        std::string s = "[\n";
+        bool first = true;
+        for (const auto& f : kFrozenTextures) {
+            if (!first) s += ",\n";
+            first = false;
+            s += std::string("  { \"flipbook_texture\": \"") + f.texture + "\", \"atlas_tile\": \"" + f.tile +
+                 "\", \"ticks_per_frame\": 1000000, \"frames\": [0], \"blend_frames\": false";
+            if (f.replicate > 0) s += ", \"replicate\": " + std::to_string(f.replicate);
+            s += " }";
+        }
+        return s + "\n]\n";
+    }
 
     std::string Manifest() {
         return std::string("{\n  \"format_version\": 2,\n  \"header\": {\n"
             "    \"name\": \"Nexus Boost FPS\",\n"
-            "    \"description\": \"Particules decoratives retirees (installe par Nexus)\",\n"
-            "    \"uuid\": \"") + kPackUuid + "\",\n    \"version\": [1, 0, 0],\n"
+            "    \"description\": \"Particules decoratives et animations de textures retirees (installe par Nexus)\",\n"
+            "    \"uuid\": \"") + kPackUuid + "\",\n    \"version\": [1, 1, 0],\n"
             "    \"min_engine_version\": [1, 21, 0]\n  },\n  \"modules\": [\n    {\n"
             "      \"type\": \"resources\",\n      \"uuid\": \"" + kModuleUuid + "\",\n"
-            "      \"version\": [1, 0, 0]\n    }\n  ]\n}\n";
+            "      \"version\": [1, 1, 0]\n    }\n  ]\n}\n";
     }
 
     // Effet de particules valide qui n'emet jamais rien.
@@ -229,7 +298,10 @@ namespace {
         std::error_code ec;
         fs::create_directories(dir / "particles", ec);
         if (ec) return false;
+        fs::create_directories(dir / "textures", ec);
+        if (ec) return false;
         bool ok = WriteText(dir / "manifest.json", Manifest());
+        ok = WriteText(dir / "textures" / "flipbook_textures.json", FlipbookJson()) && ok;
         for (const char* id : kQuietParticles) {
             std::string file = id;
             file = file.substr(file.find(':') + 1) + ".json";
@@ -245,12 +317,17 @@ std::string GameOptions::EditGlobalPacks(const std::string& json, bool wanted) {
     if (lb == std::string::npos) { s = "[]"; lb = 0; }
     const size_t at = s.find(kPackUuid);
     if (wanted) {
-        if (at != std::string::npos) return json;     // deja present
+        if (at != std::string::npos) {
+            // Deja present : on remet l'entree a jour si sa version a change (nouvelle version du pack).
+            const size_t cb = s.find('}', at);
+            if (cb != std::string::npos && s.find("1, 1, 0", at) < cb) return json;
+            return EditGlobalPacks(EditGlobalPacks(json, false), true);
+        }
         // En tete de liste = priorite la plus haute.
         size_t next = s.find_first_not_of(" \t\r\n", lb + 1);
         const bool empty = next == std::string::npos || s[next] == ']';
         const std::string entry = std::string("\n  {\n    \"pack_id\" : \"") + kPackUuid +
-                                  "\",\n    \"version\" : [ 1, 0, 0 ]\n  }" + (empty ? "\n" : ",");
+                                  "\",\n    \"version\" : [ 1, 1, 0 ]\n  }" + (empty ? "\n" : ",");
         s.insert(lb + 1, entry);
         return s;
     }
