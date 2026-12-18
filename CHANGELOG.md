@@ -6,7 +6,7 @@ Chaque version publiée doit avoir sa section ici **avant** de pousser le tag : 
 
 - La grande carte Battle Royale (touche M) passe en plein écran : quadrillage, zone et chrono, joueurs en vie, ton équipe et le trajet jusqu'à la zone
 - Correction du crash au début d'une partie Battle Royale et au retour au lobby sur Nexus Network
-- Boost FPS : eau, lave, feu, portails et autres textures animées figées, et 17 particules décoratives en moins (flammes de torche et de bougie, bulles, éclaboussures…)
+- Boost FPS : eau, lave, feu, portails et autres textures animées figées, plus d'effet lumineux sur l'eau (caustiques, reflets), et 17 particules décoratives en moins (flammes de torche et de bougie, bulles, éclaboussures…)
 - Launcher : la page des versions affiche le dossier où Minecraft est installé
 - Launcher : infobulles au style Nexus
 - Launcher : carte Nexus Network avec le lien du site sous REJOINDRE
