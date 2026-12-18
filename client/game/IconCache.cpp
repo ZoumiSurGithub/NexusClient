@@ -1,6 +1,7 @@
 #include "IconCache.h"
 #include "core/Logger.h"
 #include "hooks/RenderHook.h"
+#include "core/GameOptions.h"
 #include <stb_image.h>
 #include <windows.h>
 #include <unordered_map>
@@ -85,10 +86,79 @@ namespace {
 }
 
 namespace {
-    // Fichier PNG de l'objet : d'abord l'emplacement vanilla connu (rapide, sans parcourir
-    // tout le dossier du jeu), sinon l'index complet.
-    std::filesystem::path findItemPng(const std::string& key) {
+    namespace fs = std::filesystem;
+
+    std::string readFile(const fs::path& p) {
+        std::ifstream in(p, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+
+    // Valeurs de toutes les cles "key" : "valeur" d'un JSON, dans l'ordre (lecture simple,
+    // suffisante pour global_resource_packs.json et manifest.json).
+    std::vector<std::string> jsonStrings(const std::string& j, const char* key) {
+        std::vector<std::string> out;
+        const std::string k = std::string("\"") + key + "\"";
+        for (size_t at = j.find(k); at != std::string::npos; at = j.find(k, at + k.size())) {
+            size_t q1 = j.find('"', j.find(':', at + k.size()));
+            if (q1 == std::string::npos) break;
+            const size_t q2 = j.find('"', q1 + 1);
+            if (q2 == std::string::npos) break;
+            out.push_back(lower(j.substr(q1 + 1, q2 - q1 - 1)));
+        }
+        return out;
+    }
+
+    // Packs de ressources ACTIFS du joueur (Parametres > Stockage > Packs de ressources,
+    // global_resource_packs.json), du plus prioritaire au moins prioritaire. Ce sont eux qui
+    // donnent leur allure aux objets en jeu : l'apercu doit les suivre, sinon il montre les
+    // objets vanilla alors que le joueur voit ceux de son pack.
+    const std::vector<fs::path>& activePacks() {
+        static std::vector<fs::path> packs;
+        static bool done = false;
+        if (done) return packs;
+        done = true;
         std::error_code ec;
+        for (const fs::path& options : GameOptions::FindOptionsFiles()) {
+            const fs::path mcpe = options.parent_path();
+            const fs::path comMojang = mcpe.parent_path();
+            const std::vector<std::string> ids = jsonStrings(readFile(mcpe / "global_resource_packs.json"), "pack_id");
+            if (ids.empty()) continue;
+            // Dossiers ou le jeu range les packs : celui du compte, et "Shared" (version GDK).
+            std::vector<fs::path> roots{ comMojang / "resource_packs" };
+            const fs::path shared = comMojang.parent_path().parent_path().parent_path() / "Shared" / "games" / "com.mojang" / "resource_packs";
+            if (fs::is_directory(shared, ec)) roots.push_back(shared);
+            // uuid (en-tete du manifest) -> dossier du pack
+            std::unordered_map<std::string, fs::path> byUuid;
+            for (const fs::path& root : roots) {
+                std::error_code e;
+                for (fs::directory_iterator di(root, fs::directory_options::skip_permission_denied, e), end; di != end; di.increment(e)) {
+                    if (e) break;
+                    const std::vector<std::string> u = jsonStrings(readFile(di->path() / "manifest.json"), "uuid");
+                    if (!u.empty()) byUuid.emplace(u[0], di->path());   // 1er uuid = celui du pack (header)
+                }
+            }
+            for (const std::string& id : ids) {
+                auto it = byUuid.find(id);
+                if (it == byUuid.end()) continue;
+                if (std::find(packs.begin(), packs.end(), it->second) == packs.end()) {
+                    packs.push_back(it->second);
+                    LOG_INFO("Apercu : pack actif %s", it->second.filename().string().c_str());
+                }
+            }
+        }
+        return packs;
+    }
+
+    // Fichier de l'objet : d'abord les packs de ressources actifs du joueur (comme le jeu),
+    // puis l'emplacement vanilla connu (rapide), sinon l'index complet du dossier du jeu.
+    fs::path findItemPng(const std::string& key) {
+        std::error_code ec;
+        for (const fs::path& pack : activePacks()) {
+            for (const char* ext : { ".png", ".tga" }) {   // les packs utilisent aussi le TGA
+                const fs::path f = pack / "textures" / "items" / (key + ext);
+                if (fs::is_regular_file(f, ec)) return f;
+            }
+        }
         const std::filesystem::path install = installDir();
         if (!install.empty()) {
             const std::filesystem::path direct = install / L"data" / L"resource_packs" / L"vanilla"
@@ -119,14 +189,27 @@ const IconPixels* IconPixelsFor(const char* itemId) {
     int w = 0, h = 0, ch = 0;
     unsigned char* px = stbi_load_from_memory(buf.data(), static_cast<int>(buf.size()), &w, &h, &ch, 4);
     if (!px) { LOG_WARN("Apercu : texture illisible : %s", file.string().c_str()); return nullptr; }
-    // Les sprites d'objets font 16x16 (32x32 dans certains packs) : au-dela, ce n'est pas
-    // une icone (et le dessin pixel par pixel couterait trop).
-    if (w > 0 && h > 0 && w <= 64 && h <= 64) {
-        e.pix.w = w; e.pix.h = h;
-        e.pix.rgba.resize(size_t(w) * h);
-        std::memcpy(e.pix.rgba.data(), px, size_t(w) * h * 4);
+    // Sprites vanilla : 16x16. Packs HD : 32 a 512 px -> reduits a 32x32 au plus (moyenne
+    // des pixels), assez pour une icone de ~42 px et peu couteux a dessiner pixel par pixel.
+    if (w > 0 && h > 0 && w <= 2048 && h <= 2048) {
+        const int f = (std::max)(1, ((std::max)(w, h) + 31) / 32);   // facteur de reduction
+        const int ow = (std::max)(1, w / f), oh = (std::max)(1, h / f);
+        e.pix.w = ow; e.pix.h = oh;
+        e.pix.rgba.resize(size_t(ow) * oh);
+        for (int y = 0; y < oh; ++y)
+            for (int x = 0; x < ow; ++x) {
+                unsigned r = 0, g = 0, b = 0, a = 0, n = 0;
+                for (int sy = y * f; sy < (std::min)(h, (y + 1) * f); ++sy)
+                    for (int sx = x * f; sx < (std::min)(w, (x + 1) * f); ++sx) {
+                        const unsigned char* q = px + (size_t(sy) * w + sx) * 4;
+                        r += q[0] * q[3]; g += q[1] * q[3]; b += q[2] * q[3]; a += q[3]; ++n;   // pondere par l'alpha
+                    }
+                unsigned out = 0;
+                if (a > 0) out = (r / a) | ((g / a) << 8) | ((b / a) << 16) | ((a / n) << 24);
+                e.pix.rgba[size_t(y) * ow + x] = out;
+            }
         e.ok = true;
-        LOG_INFO("Apercu : texture %s chargee (%dx%d)", file.filename().string().c_str(), w, h);
+        LOG_INFO("Apercu : texture %s chargee (%dx%d -> %dx%d)", file.string().c_str(), w, h, ow, oh);
     }
     stbi_image_free(px);
     return e.ok ? &e.pix : nullptr;
