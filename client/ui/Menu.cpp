@@ -26,6 +26,7 @@
 #include "modules/Network.h"
 #include "modules/Screenshot.h"
 #include "modules/FpsBoost.h"
+#include "modules/LiveOptions.h"
 #include "core/GameOptions.h"
 #include "modules/Hive.h"
 #include "modules/NexusNet.h"
@@ -1851,6 +1852,17 @@ namespace {
                 const unsigned r = MouseBlock::PerSecond(c);
                 ImGui::TextColored(r ? Accent() : kTextDim, "%u", r);
             }
+        }
+        EndCard();
+
+        if (BeginCard("##liveopt", "Options du jeu en mémoire (Boost FPS en direct)",
+                      "Localise les réglages de Minecraft en mémoire pour les changer sans relancer le jeu.")) {
+            ImGui::TextWrapped("1. Dans un monde, clique sur Scanner.  2. Dans les paramètres de Minecraft, change "
+                               "Nuages, Balancement de la vue, Ciel détaillé et Distance de rendu.  3. Clique encore sur "
+                               "Scanner.  4. Envoie Nexus.log.");
+            ImGui::Dummy({ 0.f, 4.f });
+            if (LiveOptions::DiagRunning()) ImGui::TextDisabled("Scan en cours…");
+            else if (ImGui::Button("Scanner les options")) LiveOptions::StartDiag();
         }
         EndCard();
 
