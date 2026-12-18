@@ -109,7 +109,7 @@ std::vector<std::pair<std::string, std::string>> GameOptions::DesiredValues(cons
         d.push_back({ "shadow_quality", "<=1" });
         d.push_back({ "point_light_shadow_quality", "<=1" });
         d.push_back({ "volumetric_fog_quality", "<=1" });
-        d.push_back({ "reflections_quality", "<=1" });
+        d.push_back({ "reflections_quality", "<=0" });   // reflets du soleil sur l'eau coupes
     }
     if (c.renderDistance > 0)                              // gfx_viewdistance est en blocs (16 par chunk)
         d.push_back({ "gfx_viewdistance", "<=" + std::to_string(c.renderDistance * 16) });
@@ -174,6 +174,7 @@ int GameOptions::SyncFile(const fs::path& optionsTxt,
 //   critiques, totem, potions, colonnes de bulles, perles de l'Ender) sont gardees.
 // - Textures animees figees sur leur 1re image (eau, lave, feu, magma, algues, portail, lanternes...)
 //   via flipbook_textures.json. Les colonnes de bulles gardent leur animation (info utile).
+// - Graphismes eclatants : eau sans caustiques (reflets lumineux animes) ni vagues (water/water.json).
 // Aucun fichier Mojang n'est copie : tout est genere ici.
 namespace {
     constexpr const char* kPackUuid   = "6e3f2a51-9b7c-4d0e-8a1f-3c5b7d9e2f40";
@@ -249,6 +250,16 @@ namespace {
         { "textures/blocks/sculk_vein", "sculk_vein", 0 },
     };
 
+    // Reglages de l'eau des Graphismes eclatants : caustiques et vagues coupees, couleurs par defaut.
+    std::string WaterJson() {
+        return "{\n  \"format_version\": \"1.21.120\",\n  \"minecraft:water_settings\": {\n"
+               "    \"description\": { \"identifier\": \"minecraft:default_water\" },\n"
+               "    \"particle_concentrations\": { \"chlorophyll\": 0.0, \"suspended_sediment\": 0.0, \"cdom\": 0.0 },\n"
+               "    \"caustics\": { \"enabled\": false, \"frame_length\": 0.09, \"scale\": 0.5, \"power\": 1 },\n"
+               "    \"waves\": { \"enabled\": false }\n"
+               "  }\n}\n";
+    }
+
     std::string FlipbookJson() {
         std::string s = "[\n";
         bool first = true;
@@ -267,10 +278,10 @@ namespace {
         return std::string("{\n  \"format_version\": 2,\n  \"header\": {\n"
             "    \"name\": \"Nexus Boost FPS\",\n"
             "    \"description\": \"Particules decoratives et animations de textures retirees (installe par Nexus)\",\n"
-            "    \"uuid\": \"") + kPackUuid + "\",\n    \"version\": [1, 1, 0],\n"
+            "    \"uuid\": \"") + kPackUuid + "\",\n    \"version\": [1, 2, 0],\n"
             "    \"min_engine_version\": [1, 21, 0]\n  },\n  \"modules\": [\n    {\n"
             "      \"type\": \"resources\",\n      \"uuid\": \"" + kModuleUuid + "\",\n"
-            "      \"version\": [1, 1, 0]\n    }\n  ]\n}\n";
+            "      \"version\": [1, 2, 0]\n    }\n  ]\n}\n";
     }
 
     // Effet de particules valide qui n'emet jamais rien.
@@ -302,6 +313,8 @@ namespace {
         if (ec) return false;
         bool ok = WriteText(dir / "manifest.json", Manifest());
         ok = WriteText(dir / "textures" / "flipbook_textures.json", FlipbookJson()) && ok;
+        fs::create_directories(dir / "water", ec);
+        ok = !ec && WriteText(dir / "water" / "water.json", WaterJson()) && ok;
         for (const char* id : kQuietParticles) {
             std::string file = id;
             file = file.substr(file.find(':') + 1) + ".json";
@@ -320,14 +333,14 @@ std::string GameOptions::EditGlobalPacks(const std::string& json, bool wanted) {
         if (at != std::string::npos) {
             // Deja present : on remet l'entree a jour si sa version a change (nouvelle version du pack).
             const size_t cb = s.find('}', at);
-            if (cb != std::string::npos && s.find("1, 1, 0", at) < cb) return json;
+            if (cb != std::string::npos && s.find("1, 2, 0", at) < cb) return json;
             return EditGlobalPacks(EditGlobalPacks(json, false), true);
         }
         // En tete de liste = priorite la plus haute.
         size_t next = s.find_first_not_of(" \t\r\n", lb + 1);
         const bool empty = next == std::string::npos || s[next] == ']';
         const std::string entry = std::string("\n  {\n    \"pack_id\" : \"") + kPackUuid +
-                                  "\",\n    \"version\" : [ 1, 1, 0 ]\n  }" + (empty ? "\n" : ",");
+                                  "\",\n    \"version\" : [ 1, 2, 0 ]\n  }" + (empty ? "\n" : ",");
         s.insert(lb + 1, entry);
         return s;
     }
