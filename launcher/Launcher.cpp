@@ -1031,17 +1031,21 @@ static std::wstring RunPsCapture(const std::wstring& inner) {
 }
 
 // Numero de la version Minecraft actuellement installee (ex. "1.26.6301.0"), vide si aucune.
-std::wstring GetInstalledMcVersion() {
+// location (facultatif) recoit son dossier d'installation (InstallLocation du paquet).
+std::wstring GetInstalledMcVersion(std::wstring* location) {
     wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
     const fs::path res = fs::path(tmp) / L"nexus_ver.txt";
     std::error_code ec; fs::remove(res, ec);
     const std::wstring ps =
         L"powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "
-        L"\"(Get-AppxPackage Microsoft.MinecraftUWP).Version | Out-File -Encoding utf8 '" + res.wstring() + L"'\"";
+        L"\"$p = Get-AppxPackage Microsoft.MinecraftUWP | Select-Object -First 1; "
+        L"if ($p) { @($p.Version, $p.InstallLocation) -join '|' | Out-File -Encoding utf8 '" + res.wstring() + L"' }\"";
     RunHidden(ps, 30000);
-    std::wstring v = Trim(ReadTextUtf8(res));
+    const std::wstring out = Trim(ReadTextUtf8(res));
     fs::remove(res, ec);
-    return v;
+    const size_t bar = out.find(L'|');
+    if (location) *location = bar == std::wstring::npos ? std::wstring() : Trim(out.substr(bar + 1));
+    return Trim(out.substr(0, bar));
 }
 
 // true si un paquet appx (par nom d'identite) est installe sur la machine.

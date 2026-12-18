@@ -96,7 +96,7 @@ std::vector<McVersion>   EnumerateMcVersions(const Config& cfg);  // "Version ac
 std::vector<McVersion>   FetchOnlineReleases(const Config& cfg, int maxCount, Log& log);
 
 // Numero de la version Minecraft actuellement installee (ex. "1.26.6301.0"), vide si aucune.
-std::wstring             GetInstalledMcVersion();
+std::wstring             GetInstalledMcVersion(std::wstring* location = nullptr);   // + dossier d'installation
 std::vector<ClientBuild> LoadClients(const Config& cfg, Log& log);
 std::vector<ChangeEntry> LoadChangelog(const Config& cfg);          // depuis le cache / fichier livre
 std::vector<ChangeEntry> FetchChangelog(const Config& cfg, Log& log); // telecharge depuis GitHub (+ cache)

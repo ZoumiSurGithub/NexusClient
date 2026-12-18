@@ -274,6 +274,40 @@ static std::string Ellipsize(ImFont* f, std::string s, float maxW) {
     return s;
 }
 
+// Comme Ellipsize, mais coupe le milieu (pour les chemins : on garde le lecteur et la fin).
+static std::string EllipsizeMiddle(ImFont* f, const std::string& s, float maxW) {
+    if (Measure(f, s.c_str()).x <= maxW) return s;
+    size_t head = s.size() / 3, tail = s.size() - head;   // s[0, head) + "…" + s[tail, end)
+    auto cont = [&](size_t i) { return i < s.size() && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80; };
+    bool cutTail = true;
+    while (head > 0 || tail < s.size()) {
+        if ((cutTail && tail < s.size()) || head == 0) { do { ++tail; } while (cont(tail)); }
+        else                                             { do { --head; } while (head > 0 && cont(head)); }
+        cutTail = !cutTail;
+        const std::string r = s.substr(0, head) + "\xE2\x80\xA6" + s.substr(tail < s.size() ? tail : s.size());
+        if (Measure(f, r.c_str()).x <= maxW) return r;
+    }
+    return "\xE2\x80\xA6";
+}
+
+// Petite icone de dossier (contour), centree sur c.
+static void FolderIcon(ImDrawList* dl, ImVec2 c, float w, ImU32 col) {
+    const float h = w * 0.72f, x0 = c.x - w * 0.5f, y0 = c.y - h * 0.5f + 1.f;
+    dl->PathLineTo(ImVec2(x0, y0 + h));
+    dl->PathLineTo(ImVec2(x0, y0 - 1.5f));
+    dl->PathLineTo(ImVec2(x0 + w * 0.36f, y0 - 1.5f));
+    dl->PathLineTo(ImVec2(x0 + w * 0.46f, y0 + 1.f));
+    dl->PathLineTo(ImVec2(x0 + w, y0 + 1.f));
+    dl->PathLineTo(ImVec2(x0 + w, y0 + h));
+    dl->PathStroke(col, ImDrawFlags_Closed, 1.4f);
+    dl->AddLine(ImVec2(x0, y0 + 3.5f), ImVec2(x0 + w, y0 + 3.5f), col, 1.2f);
+}
+
+// Ouvre un dossier dans l'Explorateur.
+static void OpenFolder(const std::wstring& dir) {
+    if (!dir.empty()) ShellExecuteW(nullptr, L"explore", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
 // Rectangle arrondi rempli d'un degrade lineaire (p0 -> p1).
 static void GradientRect(ImDrawList* dl, ImVec2 a, ImVec2 b, float r, ImU32 c0, ImU32 c1, ImVec2 g0, ImVec2 g1, ImDrawFlags fl = 0) {
     const int v0 = dl->VtxBuffer.Size;
@@ -341,6 +375,25 @@ static void NoDrag() { const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetI
 
 // --- Composants -------------------------------------------------------------------
 // Bouton secondaire (fond translucide qui s'eclaircit au survol/clic).
+// --- Infobulle Nexus : marges, bord violet, titre + ligne secondaire -----------------
+static void NexusTip(const char* title, const char* sub = nullptr) {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.f, 9.f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6.f, 3.f));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 10.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.f);   // les infobulles utilisent celui-ci
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.f);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.070f, 0.064f, 0.110f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(WithAlpha(kAccent, 0.45f)));
+    if (ImGui::BeginTooltip()) {
+        ImGui::PushFont(F(g_fSemi)); ImGui::TextUnformatted(title); ImGui::PopFont();
+        if (sub && *sub) { ImGui::PushFont(F(g_fBody)); ImGui::TextDisabled("%s", sub); ImGui::PopFont(); }
+        ImGui::EndTooltip();
+    }
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(6);
+}
+
 static bool GhostButton(const char* label, const ImVec2& size, bool enabled = true) {
     ImGui::BeginDisabled(!enabled);
     ImVec2 sz = size; if (sz.x <= 0.f) sz.x = ImGui::GetContentRegionAvail().x;
@@ -416,6 +469,7 @@ struct App {
     std::atomic<bool> dlOk{ false };             // installation terminee avec succes
     std::vector<Launcher::McVersion> onlinePending;
     std::wstring installedVer;                    // version Minecraft actuellement installee
+    std::wstring installedDir;                    // son dossier d'installation (vide si inconnu)
     Launcher::Featured featuredPending;           // contenu distant en attente de fusion (fetch thread)
     std::vector<Launcher::ChangeEntry> changelogPending;   // changelog distant en attente
 
@@ -459,11 +513,13 @@ struct App {
         if (fetchThread.joinable()) fetchThread.join();
         onlineReady = false; fetching = true;
         fetchThread = std::thread([this] {
-            std::wstring iv = Launcher::GetInstalledMcVersion();
+            std::wstring idir;
+            std::wstring iv = Launcher::GetInstalledMcVersion(&idir);
             auto v = Launcher::FetchOnlineReleases(cfg, 0, log);   // 0 = toutes les versions
             auto feat = Launcher::FetchFeatured(cfg, log);          // serveurs + versions client (dev)
             auto cl = Launcher::FetchChangelog(cfg, log);           // changelog depuis GitHub
             installedVer = iv;
+            installedDir = idir;
             onlinePending = std::move(v);
             featuredPending = std::move(feat);
             changelogPending = std::move(cl);
@@ -539,10 +595,9 @@ static bool ServerTile(const Launcher::ServerShortcut& sv, float tile) {
     }
     dl->AddRect(q, pmax, IM_COL32(255, 255, 255, (int)(18 + 110 * hv)), r, 0, 1.3f);
     if (hov) {
-        ImGui::BeginTooltip();
-        ImGui::PushFont(F(g_fSemi)); ImGui::TextUnformatted(Narrow(sv.name).c_str()); ImGui::PopFont();
-        ImGui::TextDisabled("%s:%d  \xE2\x80\xA2  clic pour rejoindre", Narrow(sv.address).c_str(), sv.port);
-        ImGui::EndTooltip();
+        char sub[160];
+        snprintf(sub, sizeof sub, "%s:%d  \xE2\x80\xA2  clic pour rejoindre", Narrow(sv.address).c_str(), sv.port);
+        NexusTip(Narrow(sv.name).c_str(), sub);
     }
     return clicked;
 }
@@ -767,7 +822,11 @@ static void NexusNetworkCard(App& app, ImDrawList* dl, ImVec2 p, float W, float 
         Text(dl, g_fTitle, ImVec2((a.x + b.x - bs.x) * 0.5f, ty - 1.f), tc, big);
         Text(dl, g_fSmall, ImVec2((a.x + b.x - ss.x) * 0.5f, ty + bs.y - 2.f), WithAlpha(tc, 0.75f), sub);
     }
-    if (hov) ImGui::SetTooltip("Rejoindre %s:%d", Narrow(sv.address).c_str(), sv.port);
+    if (hov) {
+        char sub[160];
+        snprintf(sub, sizeof sub, "%s:%d", Narrow(sv.address).c_str(), sv.port);
+        NexusTip("Rejoindre Nexus Network", sub);
+    }
     if (pressed && canJoin) join(sv);
 
     {   // lien vers le site, sous REJOINDRE
@@ -776,7 +835,7 @@ static void NexusNetworkCard(App& app, ImDrawList* dl, ImVec2 p, float W, float 
         if (ImGui::InvisibleButton("##nexussite", ImVec2(bw, lh))) OpenUrl(Credits::kSiteUrl);
         const bool sh = ImGui::IsItemHovered();
         const float shv = Anim(ImGui::GetItemID(), sh ? 1.f : 0.f);
-        if (sh) { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand); ImGui::SetTooltip("%s", Credits::kSiteUrl); }
+        if (sh) { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand); NexusTip("Ouvrir le site", "nexusmcbe.net"); }
         const ImVec2 sb(sa.x + bw, sa.y + lh);
         dl->AddRectFilled(sa, sb, IM_COL32(0, 0, 0, (int)(50 + 40 * shv)), 8.f);
         dl->AddRect(sa, sb, IM_COL32(255, 255, 255, (int)(24 + 50 * shv)), 8.f);
@@ -991,10 +1050,10 @@ static void SettingsPage(App& app) {
         const ImVec2 bs(108.f, 34.f);
         ImGui::SetCursorScreenPos(ImVec2(p.x + W - pad - bs.x * 2.f - 8.f, p.y + (headH - bs.y) * 0.5f));
         if (GhostButton("Discord##cred", bs)) OpenUrl(Credits::kDiscordUrl);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Credits::kDiscordUrl);
+        if (ImGui::IsItemHovered()) NexusTip("Rejoindre le Discord", Credits::kDiscordUrl);
         ImGui::SameLine(0, 8);
         if (GhostButton("GitHub##cred", bs)) OpenUrl(Credits::kRepoUrl);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", Credits::kRepoUrl);
+        if (ImGui::IsItemHovered()) NexusTip("Code source sur GitHub", Credits::kRepoUrl);
     }
 
     static const ImU32 kAv[][2] = { { IM_COL32(167, 139, 250, 255), IM_COL32(236, 72, 153, 255) },
@@ -1012,7 +1071,7 @@ static void SettingsPage(App& app) {
         const bool hov = ImGui::IsItemHovered();
         const float hv = Anim(ImGui::GetItemID(), hov ? 1.f : 0.f);
         ImGui::PopID();
-        if (hov) { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand); ImGui::SetTooltip("%s", pp.url); }
+        if (hov) { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand); NexusTip(pp.name, pp.url); }
         dl->AddRectFilled(a, b, IM_COL32(255, 255, 255, (int)(6 + 10 * hv)), 10.f);
         if (hv > 0.01f) dl->AddRect(a, b, IM_COL32(255, 255, 255, (int)(40 * hv)), 10.f);
         {   // petite fleche "lien externe" en haut a droite
@@ -1235,18 +1294,47 @@ static void DrawUi(App& app) {
             const bool sel = (i == app.mcIndex);
             ImGui::PushID(i);
             const ImVec2 rp = ImGui::GetCursorScreenPos();
-            if (ImGui::Selectable("##v", sel, 0, ImVec2(0, 34))) { app.mcIndex = i; ImGui::CloseCurrentPopup(); }
+            const float rowH = 46.f, rowW = ImGui::GetContentRegionAvail().x;
+            if (ImGui::Selectable("##v", sel, ImGuiSelectableFlags_AllowOverlap, ImVec2(0, rowH))) { app.mcIndex = i; ImGui::CloseCurrentPopup(); }
             if (sel) ImGui::SetItemDefaultFocus();
             ImDrawList* il = ImGui::GetWindowDrawList();
-            const ImU32 d = v.active || v.installed ? kGood : IM_COL32(110, 106, 140, 255);
-            il->AddCircleFilled(ImVec2(rp.x + 12.f, rp.y + 17.f), 3.5f, d, 12);
+            const bool inst = v.active || v.installed;
+            const ImU32 d = inst ? kGood : IM_COL32(110, 106, 140, 255);
+            const float nh = F(g_fSemi)->FontSize, sh = F(g_fBody)->FontSize;
+            const float ty = rp.y + (rowH - nh - sh - 2.f) * 0.5f;
+            il->AddCircleFilled(ImVec2(rp.x + 12.f, ty + nh * 0.5f + 1.f), 3.5f, d, 12);
             std::string name = v.active ? "Version installée" : Narrow(v.version.empty() ? v.label : v.version);
             if (v.active && !app.installedVer.empty()) name += " (" + Narrow(app.installedVer) + ")";
-            Text(il, g_fSemi, ImVec2(rp.x + 26.f, rp.y + (34.f - F(g_fSemi)->FontSize) * 0.5f), kText, name.c_str());
-            const char* tag = (v.active || v.installed) ? "installée" : "à télécharger";
+            Text(il, g_fSemi, ImVec2(rp.x + 26.f, ty), kText, name.c_str());
+            const char* tag = inst ? "installée" : "à télécharger";
             const ImVec2 ts = Measure(g_fBody, tag);
-            Text(il, g_fBody, ImVec2(rp.x + ImGui::GetContentRegionAvail().x - ts.x - 10.f, rp.y + (34.f - ts.y) * 0.5f),
-                 (v.active || v.installed) ? IM_COL32(134, 239, 172, 255) : kTextFaint, tag);
+            Text(il, g_fBody, ImVec2(rp.x + rowW - ts.x - 10.f, ty + (nh - ts.y) * 0.5f),
+                 inst ? IM_COL32(134, 239, 172, 255) : kTextFaint, tag);
+
+            // 2e ligne : dossier d'installation (+ bouton pour l'ouvrir)
+            const bool hasDir = inst && !app.installedDir.empty();
+            const float btn = 26.f;
+            const float pathW = rowW - 26.f - (hasDir ? btn + 16.f : 10.f);
+            std::string where = hasDir ? Narrow(app.installedDir)
+                              : inst ? std::string("Dossier : recherche\xE2\x80\xA6")
+                                     : std::string("Pas encore téléchargée");
+            where = hasDir ? EllipsizeMiddle(g_fBody, where, pathW) : Ellipsize(g_fBody, where, pathW);
+            Text(il, g_fBody, ImVec2(rp.x + 26.f, ty + nh + 2.f), hasDir ? kTextDim : kTextFaint, where.c_str());
+            if (hasDir) {
+                const ImVec2 ba(rp.x + rowW - btn - 6.f, ty + nh + 2.f + (sh - btn) * 0.5f);
+                ImGui::SetCursorScreenPos(ba);
+                if (ImGui::InvisibleButton("##openDir", ImVec2(btn, btn))) OpenFolder(app.installedDir);
+                const bool oh = ImGui::IsItemHovered();
+                const float ov = Anim(ImGui::GetItemID(), oh ? 1.f : 0.f);
+                il->AddRectFilled(ba, ImVec2(ba.x + btn, ba.y + btn), IM_COL32(255, 255, 255, (int)(8 + 22 * ov)), 7.f);
+                FolderIcon(il, ImVec2(ba.x + btn * 0.5f, ba.y + btn * 0.5f), 13.f, LerpCol(kTextDim, kAccentHi, ov));
+                if (oh) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                    NexusTip("Ouvrir le dossier", Narrow(app.installedDir).c_str());
+                }
+                ImGui::SetCursorScreenPos(ImVec2(rp.x, rp.y + rowH));
+                ImGui::Dummy(ImVec2(0, 0));
+            }
             ImGui::PopID();
         }
         ImGui::EndChild();
