@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <algorithm>
 #include <cstring>
+#include <cstdint>
 
 namespace {
     struct Entry { ImTextureID tex = 0; bool tried = false; };
@@ -165,9 +166,61 @@ namespace {
                                                 / L"textures" / L"items" / (key + ".png");
             if (std::filesystem::exists(direct, ec)) return direct;
         }
-        if (!g_indexReady) buildIndex();
-        auto it = g_index.find(key + ".png");
-        return it == g_index.end() ? std::filesystem::path{} : it->second;
+        return {};
+    }
+
+    // Version GDK (C:\XboxGames\Minecraft for Windows) : les textures vanilla ne sont plus des
+    // fichiers a part mais rangees dans des archives "__brarchive". Format (lu sur 1.26.70) :
+    //   8 octets magiques, u32 nombre d'entrees, u32 version (1), puis par entree 256 octets :
+    //   u8 longueur du nom, nom (247 octets), u32 decalage, u32 taille ; ensuite les donnees,
+    //   decalages comptes depuis la fin de la table.
+    std::vector<unsigned char> fromBrarchive(const fs::path& archive, const std::string& file) {
+        std::vector<unsigned char> out;
+        std::ifstream in(archive, std::ios::binary);
+        if (!in) return out;
+        unsigned char head[16] = {};
+        if (!in.read(reinterpret_cast<char*>(head), 16)) return out;
+        uint32_t n = 0; std::memcpy(&n, head + 8, 4);
+        if (n == 0 || n > 100000) return out;
+        const uint64_t dataStart = 16ull + uint64_t(n) * 256ull;
+        unsigned char ent[256];
+        for (uint32_t i = 0; i < n; ++i) {
+            if (!in.read(reinterpret_cast<char*>(ent), 256)) return out;
+            const size_t len = (std::min)(size_t(ent[0]), size_t(247));
+            if (len != file.size() || lower(std::string(reinterpret_cast<char*>(ent + 1), len)) != file) continue;
+            uint32_t off = 0, size = 0;
+            std::memcpy(&off, ent + 248, 4); std::memcpy(&size, ent + 252, 4);
+            if (size == 0 || size > (16u << 20)) return out;
+            in.seekg(static_cast<std::streamoff>(dataStart + off));
+            out.resize(size);
+            if (!in.read(reinterpret_cast<char*>(out.data()), size)) out.clear();
+            return out;
+        }
+        return out;
+    }
+
+    // Octets de l'image de l'objet, dans l'ordre ou le jeu les choisit : packs actifs du joueur,
+    // fichier vanilla a part (anciennes versions), archive vanilla (version GDK), index complet.
+    std::vector<unsigned char> loadItemImage(const std::string& key, std::string& from) {
+        std::vector<unsigned char> buf;
+        fs::path file = findItemPng(key);
+        if (file.empty()) {
+            const fs::path install = installDir();
+            if (!install.empty()) {
+                const fs::path arch = install / L"data" / L"resource_packs" / L"vanilla" / L"__brarchive"
+                                    / L"textures" / L"items.brarchive";
+                buf = fromBrarchive(arch, key + ".png");
+                if (!buf.empty()) { from = arch.string() + " : " + key + ".png"; return buf; }
+            }
+            if (!g_indexReady) buildIndex();
+            auto it = g_index.find(key + ".png");
+            if (it != g_index.end()) file = it->second;
+        }
+        if (file.empty()) return buf;
+        from = file.string();
+        std::ifstream in(file, std::ios::binary);
+        buf.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        return buf;
     }
 
     struct PixEntry { IconPixels pix; bool tried = false, ok = false; };
@@ -181,14 +234,12 @@ const IconPixels* IconPixelsFor(const char* itemId) {
     if (e.tried) return e.ok ? &e.pix : nullptr;
     e.tried = true;
 
-    const std::filesystem::path file = findItemPng(key);
-    if (file.empty()) { LOG_INFO("Apercu : texture introuvable pour '%s'", key.c_str()); return nullptr; }
-    std::ifstream in(file, std::ios::binary);
-    std::vector<unsigned char> buf((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (buf.empty()) return nullptr;
+    std::string from;
+    const std::vector<unsigned char> buf = loadItemImage(key, from);
+    if (buf.empty()) { LOG_INFO("Apercu : texture introuvable pour '%s'", key.c_str()); return nullptr; }
     int w = 0, h = 0, ch = 0;
     unsigned char* px = stbi_load_from_memory(buf.data(), static_cast<int>(buf.size()), &w, &h, &ch, 4);
-    if (!px) { LOG_WARN("Apercu : texture illisible : %s", file.string().c_str()); return nullptr; }
+    if (!px) { LOG_WARN("Apercu : texture illisible : %s", from.c_str()); return nullptr; }
     // Sprites vanilla : 16x16. Packs HD : 32 a 512 px -> reduits a 32x32 au plus (moyenne
     // des pixels), assez pour une icone de ~42 px et peu couteux a dessiner pixel par pixel.
     if (w > 0 && h > 0 && w <= 2048 && h <= 2048) {
@@ -209,7 +260,7 @@ const IconPixels* IconPixelsFor(const char* itemId) {
                 e.pix.rgba[size_t(y) * ow + x] = out;
             }
         e.ok = true;
-        LOG_INFO("Apercu : texture %s chargee (%dx%d -> %dx%d)", file.string().c_str(), w, h, ow, oh);
+        LOG_INFO("Apercu : texture %s chargee (%dx%d -> %dx%d)", from.c_str(), w, h, ow, oh);
     }
     stbi_image_free(px);
     return e.ok ? &e.pix : nullptr;
