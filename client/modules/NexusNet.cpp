@@ -190,6 +190,8 @@ namespace {
     std::string g_apiKey, g_apiKeyFor;
     NexusNet::Status g_status;
     Slot g_statusSlot;
+    NexusNet::MatchList g_matches;
+    Slot g_matchesSlot;
     std::map<std::string, NexusNet::Player> g_players;       // cle : pseudo en minuscules
     std::map<std::string, Slot> g_playerSlots;
     std::map<std::string, NexusNet::Leaderboard> g_boards;   // cle : "jeu/stat/limite"
@@ -336,6 +338,30 @@ namespace {
             if (!mate.name.empty()) m.teammates.push_back(mate);
         }
         return m;
+    }
+
+    NexusNet::MatchList ParseMatches(const Fields& f) {
+        NexusNet::MatchList l;
+        l.state = NexusNet::State::Ok;
+        const int n = Count(f, "matches");
+        for (int i = 1; i <= n; ++i) {
+            const Fields g = Sub(f, "matches." + std::to_string(i));
+            NexusNet::LiveMatch m;
+            m.server = Str(g, { "server" });
+            m.game = Str(g, { "game" });
+            m.gameName = Str(g, { "gameName" });
+            if (m.gameName.empty()) m.gameName = m.game;
+            m.state = Str(g, { "state" });
+            m.mode = Str(g, { "mode" });
+            m.waiting = static_cast<int>(Int(g, { "waiting" }));
+            m.max = static_cast<int>(Int(g, { "max" }));
+            m.alive = static_cast<int>(Int(g, { "alive" }));
+            m.total = static_cast<int>(Int(g, { "total" }));
+            m.duration = Int(g, { "duration" });
+            m.updated = Int(g, { "updated" }, 0);
+            if (!m.state.empty()) l.matches.push_back(m);
+        }
+        return l;
     }
 
     NexusNet::Player ParsePlayer(const Fields& f) {
@@ -491,6 +517,11 @@ namespace {
                                    "?limit=" + key.substr(b + 1), etag);
             std::lock_guard l(g_mutex);
             Store(g_boards[key], g_boardSlots[key], r, &ParseBoard);
+        } else if (job == "matches") {
+            std::string etag; { std::lock_guard l(g_mutex); etag = g_matchesSlot.etag; }
+            const Response r = Api("/matches", etag);
+            std::lock_guard l(g_mutex);
+            Store(g_matches, g_matchesSlot, r, &ParseMatches);
         } else if (job == "map") {
             std::string etag;
             { std::lock_guard l(g_mutex); etag = g_mapSlot.etag; }
@@ -672,6 +703,16 @@ NexusNet::BrMap NexusNet::GetMap(unsigned maxAgeMs) {
         Enqueue("map");
     }
     return g_map;
+}
+
+NexusNet::MatchList NexusNet::GetMatches(unsigned maxAgeMs) {
+    std::lock_guard lock(g_mutex);
+    if (Due(g_matchesSlot, maxAgeMs)) {
+        g_matchesSlot.loading = true;
+        if (g_matches.state == State::None) g_matches.state = State::Loading;
+        Enqueue("matches");
+    }
+    return g_matches;
 }
 
 const NexusNet::Image* NexusNet::GetImage(const std::string& url) {

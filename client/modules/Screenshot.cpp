@@ -48,6 +48,17 @@ bool PollRequest() {
     return edge || flag;
 }
 
+bool PollCleanRequest() {
+    const auto& s = Config::GetSettings();
+    static bool was = false;
+    if (!s.cleanShotEnabled || s.cleanShotKey <= 0) { was = false; return false; }
+    const bool down = (GetAsyncKeyState(s.cleanShotKey) & 0x8000) != 0;
+    const bool edge = down && !was;
+    was = down;
+    if (edge) swprintf(g_suffix, 96, L"_propre");
+    return edge;
+}
+
 // --- Encodage PNG via WIC, sur un thread dedie (COM propre a ce thread) ---------
 static void EncodePng(std::wstring path, unsigned w, unsigned h, bool bgra,
                       std::vector<uint8_t> pixels, unsigned stride) {

@@ -2,6 +2,7 @@
 #include <ws2tcpip.h>
 #include "Network.h"
 #include "core/Logger.h"
+#include "core/Config.h"
 #include <windows.h>
 #include <MinHook.h>
 #include <mutex>
@@ -263,7 +264,7 @@ namespace {
         const int n = recvfrom(g_pingSocket, buf, sizeof(buf), 0, nullptr, nullptr);
         QueryPerformanceCounter(&t1);
         if (n < 35 || (unsigned char)buf[0] != 0x1C) {           // pas de reponse / pas un Pong
-            { std::lock_guard lock(g_mutex); g_server.pingMs = -1; }
+            { std::lock_guard lock(g_mutex); g_server.pingMs = -1; ++g_server.pingSeq; }
             LOG_WARN("Ping serveur : pas de reponse (le serveur ne communique pas son nombre de joueurs)");
             return;
         }
@@ -282,10 +283,13 @@ namespace {
 
         std::lock_guard lock(g_mutex);
         g_server.pingMs = static_cast<int>((t1.QuadPart - t0.QuadPart) * 1000 / freq.QuadPart);
+        ++g_server.pingSeq;
+        g_server.pingEverOk = true;
         g_server.motd = StripColors(f[1]);
         try { g_server.online = std::stoi(f[4]); g_server.maxPlayers = std::stoi(f[5]); }
         catch (...) {}
-        LOG_INFO("Ping serveur : %d/%d joueurs connectes, %d ms", g_server.online, g_server.maxPlayers, g_server.pingMs);
+        if (g_server.pingSeq <= 1 || g_server.pingSeq % 6 == 0)   // pas tout le journal pour chaque ping
+            LOG_INFO("Ping serveur : %d/%d joueurs connectes, %d ms", g_server.online, g_server.maxPlayers, g_server.pingMs);
     }
 }
 
@@ -346,7 +350,9 @@ void Network::Tick() {
         auto dns = g_dns.find(ip);
         g_server.host = dns != g_dns.end() ? dns->second : ip;
 
-        if (now - g_lastPing > 10000 && now - g_server.since > 3000) {   // 1er ping ~3 s apres l'arrivee, puis toutes les 10 s
+        // 1er ping ~3 s apres l'arrivee, puis toutes les 10 s (5 s avec l'alerte de lag, pour reagir vite)
+        const ULONGLONG every = Config::GetSettings().lagAlertEnabled ? 5000 : 10000;
+        if (now - g_lastPing > every && now - g_server.since > 3000) {
             g_lastPing = now;
             pingAddr = best->addr;
             pingLen = best->addrLen;

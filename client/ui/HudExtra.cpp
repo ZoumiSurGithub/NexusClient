@@ -422,6 +422,46 @@ namespace {
     }
 }
 
+namespace {
+    // Alerte de lag : 2 mesures de suite au-dessus du seuil (ou sans reponse, si le serveur
+    // repondait avant) -> notification ; puis une autre quand ca redevient normal.
+    void CheckLag() {
+        const Settings& s = Config::GetSettings();
+        static unsigned seenSeq = 0;
+        static int bad = 0;
+        static bool lagging = false;
+        static unsigned long long lastAlert = 0;
+        static std::string server;
+        const Network::ServerInfo srv = Network::GetServer();
+        if (!s.lagAlertEnabled || !srv.active) { bad = 0; lagging = false; seenSeq = srv.pingSeq; server.clear(); return; }
+        if (srv.ip != server) { server = srv.ip; bad = 0; lagging = false; seenSeq = srv.pingSeq; return; }
+        if (srv.pingSeq == seenSeq) return;
+        seenSeq = srv.pingSeq;
+        const bool timeout = srv.pingMs < 0 && srv.pingEverOk;
+        const bool high = srv.pingMs >= 0 && srv.pingMs >= s.lagAlertMs;
+        if (timeout || high) {
+            ++bad;
+            const unsigned long long now = GetTickCount64();
+            if (bad >= 2 && !lagging && now - lastAlert > 60000) {
+                lagging = true; lastAlert = now;
+                char buf[128];
+                if (timeout) snprintf(buf, sizeof(buf), "Lag : le serveur ne r\xC3\xA9pond plus au ping");
+                else snprintf(buf, sizeof(buf), "Lag d\xC3\xA9tect\xC3\xA9 : %d ms (seuil %d ms)", srv.pingMs, s.lagAlertMs);
+                PushToast(buf, true);
+            }
+        } else if (srv.pingMs >= 0) {
+            if (lagging && s.lagAlertRecovered) {
+                char buf[96];
+                snprintf(buf, sizeof(buf), "Connexion revenue \xC3\xA0 la normale : %d ms", srv.pingMs);
+                PushToast(buf, false);
+            }
+            bad = 0; lagging = false;
+        }
+    }
+}
+
+void Hud::Toast(const char* text, bool warn) { PushToast(text, warn); }
+
 void Hud::RenderNotifications() {
     static unsigned long long seenWaypoint = 0;
     const unsigned long long wp = Waypoints::LastAddedTick();
@@ -433,6 +473,7 @@ void Hud::RenderNotifications() {
     }
     CheckDurability();
     CheckSessionEvents();
+    CheckLag();
     DrawToast();
 }
 
@@ -554,9 +595,11 @@ void Hud::RenderCrosshair(bool edit) {
                                           : ImVec4(s.crosshairColor[0], s.crosshairColor[1], s.crosshairColor[2], s.crosshairColor[3]);
     const ImU32 col = ImGui::ColorConvertFloat4ToU32(col4);
     const ImU32 out = IM_COL32(0, 0, 0, (int)(200 * col4.w));
-    const bool cross = s.crosshairStyle == 0 || s.crosshairStyle == 3;
-    const bool dot = s.crosshairStyle == 1 || s.crosshairStyle == 3;
-    const bool circle = s.crosshairStyle == 2;
+    const int st = s.crosshairStyle;
+    const bool cross = st == 0 || st == 3 || st == 4;      // 4 = T (sans branche du haut)
+    const bool dot = st == 1 || st == 3 || st == 5;
+    const bool circle = st == 2 || st == 5;
+    const bool square = st == 6;
     auto bar = [&](ImVec2 a, ImVec2 b) {
         if (s.crosshairOutline) dl->AddRectFilled(ImVec2(a.x - 1.f, a.y - 1.f), ImVec2(b.x + 1.f, b.y + 1.f), out);
         dl->AddRectFilled(a, b, col);
@@ -565,8 +608,13 @@ void Hud::RenderCrosshair(bool edit) {
     if (cross) {
         bar(ImVec2(c.x - gap - len, c.y - h), ImVec2(c.x - gap, c.y + h));
         bar(ImVec2(c.x + gap, c.y - h), ImVec2(c.x + gap + len, c.y + h));
-        bar(ImVec2(c.x - h, c.y - gap - len), ImVec2(c.x + h, c.y - gap));
+        if (st != 4) bar(ImVec2(c.x - h, c.y - gap - len), ImVec2(c.x + h, c.y - gap));
         bar(ImVec2(c.x - h, c.y + gap), ImVec2(c.x + h, c.y + gap + len));
+    }
+    if (square) {
+        const ImVec2 a(c.x - len, c.y - len), b(c.x + len, c.y + len);
+        if (s.crosshairOutline) dl->AddRect(a, b, out, 0.f, 0, th + 2.f);
+        dl->AddRect(a, b, col, 0.f, 0, th);
     }
     if (dot) {
         const float r = (std::max)(1.f, th);
@@ -744,6 +792,8 @@ void Hud::RenderModuleList(bool edit) {
         { "Infos serveur", s.serverInfoEnabled }, { "Rep\xC3\xA8res", s.waypointsEnabled }, { "Alerte durabilit\xC3\xA9", s.duraAlertEnabled },
         { "R\xC3\xA9ticule", s.crosshairEnabled }, { "Compteur d'objets", s.itemCountEnabled }, { "Stats", s.statsEnabled },
         { "Chronom\xC3\xA8tre", s.stopwatchEnabled }, { "Rappel de pause", s.pauseReminderEnabled }, { "Capture \xC3\xA0 la mort", s.deathShotEnabled },
+        { "Capture propre", s.cleanShotEnabled }, { "Alerte de lag", s.lagAlertEnabled }, { "Chrono BR", s.nexusTimerEnabled },
+        { "R\xC3\xA9" "cap BR", s.nexusRecapEnabled }, { "Parties Nexus", s.nexusGamesEnabled },
     };
     std::vector<const char*> on;
     for (const M& m : mods) if (m.on) on.push_back(m.name);

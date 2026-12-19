@@ -21,6 +21,8 @@ namespace Network {
         int         maxPlayers = -1;
         std::string motd;          // sans les codes couleur
         int         pingMs = -1;   // latence mesuree (aller-retour), -1 = inconnue
+        unsigned    pingSeq = 0;   // +1 a chaque mesure (reponse ou non) : pour l'alerte de lag
+        bool        pingEverOk = false; // le serveur a deja repondu au ping (sinon -1 n'est pas du lag)
         unsigned long long since = 0; // GetTickCount64 de l'arrivee sur ce serveur
     };
 
