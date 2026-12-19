@@ -60,6 +60,7 @@ namespace Hud {
     void RenderNexusStats(bool editMode); // grade, niveau, stats Battle Royale
     void RenderNexusMatch(bool editMode); // partie de Battle Royale en direct (en vie, zone, kills)
     void RenderNexusMap(bool editMode);   // carte du Battle Royale : zone, dirigeable, ma position
+    void CloseBigMap();                   // referme la grande carte (mode bascule), ex. apres une teleportation
     void RenderCrosshair(bool editMode);  // reticule personnalise
     void RenderItemCounter(bool editMode);// totems, perles, fleches... dans l'inventaire
     void RenderSessionStats(bool editMode); // duree, distance, morts de la session

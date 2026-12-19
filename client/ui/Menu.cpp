@@ -1957,6 +1957,14 @@ namespace {
             ImGui::PopTextWrapPos();
             ImGui::PopStyleColor();
 
+            ImGui::Dummy({ 0.f, 6.f });
+            RowToggle("Fermer le menu à la téléportation", &s.menuCloseOnTeleport);
+            ImGui::PushStyleColor(ImGuiCol_Text, kTextDim);
+            ImGui::PushTextWrapPos(0.f);
+            ImGui::TextUnformatted("Quand tu es téléporté (/tp, début de partie, changement de serveur ou de dimension), le menu et la grande carte se ferment pour que tu voies l'animation d'arrivée.");
+            ImGui::PopTextWrapPos();
+            ImGui::PopStyleColor();
+
             // Option reservee aux builds de developpement ("-dev").
             if (std::strstr(Credits::kVersion, "-dev") != nullptr) {
                 ImGui::Dummy({ 0.f, 6.f });
@@ -2370,6 +2378,49 @@ namespace {
     }
 }
 
+namespace {
+    // Teleportation (/tp, warp, debut de partie, changement de serveur ou de dimension) :
+    // on ferme le menu INSER et la grande carte pour laisser voir l'animation d'arrivee.
+    // Detection : la position du joueur saute de plus de 16 blocs d'une image a l'autre
+    // (ou entre deux lectures si la camera a ete indisponible moins de 60 s, ex. ecran de
+    // chargement d'un transfert). Le saut doit etre confirme sur 2 images pour ignorer une
+    // lecture aberrante. Le menu detache (2e ecran) ne cache rien : on n'y touche pas.
+    void CloseMenuOnTeleport() {
+        static bool s_have = false, s_pending = false;
+        static float s_x = 0.f, s_y = 0.f, s_z = 0.f, s_nx = 0.f, s_ny = 0.f, s_nz = 0.f;
+        static ULONGLONG s_at = 0;
+        const ULONGLONG now = GetTickCount64();
+
+        float x, y, z, pitch, yaw;
+        if (!Game::LocalPlayer() || !Game::LocalPlayerCamera(x, y, z, pitch, yaw) ||
+            !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return;
+
+        auto dist2 = [](float ax, float ay, float az, float bx, float by, float bz) {
+            const float dx = ax - bx, dy = ay - by, dz = az - bz;
+            return dx * dx + dy * dy + dz * dz;
+        };
+        constexpr float kJump2 = 16.f * 16.f;
+        bool teleported = false;
+        if (s_have && now - s_at < 60000 && dist2(x, y, z, s_x, s_y, s_z) > kJump2) {
+            if (s_pending && dist2(x, y, z, s_nx, s_ny, s_nz) < 4.f * 4.f) {
+                teleported = true;                     // nouvelle position confirmee
+            } else {
+                s_pending = true; s_nx = x; s_ny = y; s_nz = z;
+                return;                                // on attend l'image suivante
+            }
+        }
+        s_pending = false;
+        s_x = x; s_y = y; s_z = z; s_have = true; s_at = now;
+
+        if (!teleported || !Config::GetSettings().menuCloseOnTeleport) return;
+        Hud::CloseBigMap();
+        if (g_menuOpen && !DetachedMenu::IsDetached()) {
+            Ui::ToggleMenu();
+            LOG_INFO("Teleportation detectee : menu ferme");
+        }
+    }
+}
+
 void Ui::ToggleMenu() {
     // Anti-rebond : evite qu'un seul appui n'ouvre puis referme (deux fenetres recoivent la touche).
     static ULONGLONG lastToggle = 0;
@@ -2447,6 +2498,8 @@ void Ui::Render() {
         insPrev = insNow;
         endPrev = endNow;
     }
+
+    CloseMenuOnTeleport();   // avant de lire l'etat : le menu peut se fermer ici
 
     const bool open = g_menuOpen;
     ImGui::GetIO().MouseDrawCursor = open;   // le jeu cache le curseur : ImGui dessine le sien
