@@ -3,6 +3,7 @@
 // Le menu peut aussi s'afficher dans sa propre fenetre Windows (voir DetachedMenu.cpp).
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "Ui.h"
+#include "HudKit.h"
 #include "modules/Waypoints.h"
 #include "modules/Session.h"
 #include "Client.h"
@@ -1397,6 +1398,80 @@ namespace {
         ImGui::PopTextWrapPos();
     }
 
+    // ---- HUD pre-faits ----------------------------------------------------------------
+    // Dispositions toutes pretes. Les marges sont donnees en pixels a 1080p puis mises a
+    // l'echelle de l'ecran (comme la taille des panneaux), pour ne pas se chevaucher en 1440p/4K.
+    void ClearHudModules(Settings& s) {
+        for (bool* b : { &s.fpsEnabled, &s.cpsComboEnabled, &s.armorEnabled, &s.compassEnabled, &s.minimapEnabled,
+                         &s.coordsEnabled, &s.keysEnabled, &s.clockEnabled, &s.speedEnabled, &s.cooldownEnabled,
+                         &s.serverInfoEnabled, &s.hiveStatsEnabled, &s.hiveSessionEnabled, &s.nexusStatsEnabled,
+                         &s.nexusMatchEnabled, &s.nexusMapEnabled, &s.nexusTimerEnabled, &s.nexusRecapEnabled,
+                         &s.nexusGamesEnabled, &s.crosshairEnabled, &s.itemCountEnabled, &s.statsEnabled,
+                         &s.stopwatchEnabled, &s.moduleListEnabled })
+            *b = false;
+    }
+
+    void Place(int& anchor, float& mx, float& my, float* scale, int a, float x, float y) {
+        const float k = HudKit::ResFactor();
+        anchor = a; mx = x * k; my = y * k;
+        if (scale) *scale = 1.f;
+    }
+
+    void PresetPvp(Settings& s) {
+        ClearHudModules(s);
+        s.fpsEnabled = true;        Place(s.fpsAnchor, s.fpsMargin, s.fpsHotbarY, &s.fpsScale, 1, 0.f, 0.f);
+        s.serverInfoEnabled = true; Place(s.serverInfoAnchor, s.serverInfoMargin, s.serverInfoHotbarY, &s.serverInfoScale, 1, 0.f, 38.f);
+        s.serverInfoAddress = false; s.serverInfoPing = true; s.serverInfoPlayers = false;
+        s.cpsComboEnabled = true;   Place(s.cpsAnchor, s.cpsMargin, s.cpsHotbarY, &s.cpsScale, 7, -8.f, 4.f);
+        s.cpsEnabled = true; s.comboEnabled = true; s.reachEnabled = true;
+        s.armorEnabled = true;      Place(s.armorAnchor, s.armorMargin, s.armorHotbarY, &s.scale, 8, 8.f, 4.f);
+        s.layout = 1;
+        s.keysEnabled = true;       Place(s.keysAnchor, s.keysMargin, s.keysHotbarY, &s.keysScale, 4, 10.f, 10.f);
+        s.itemCountEnabled = true;  Place(s.itemCountAnchor, s.itemCountMargin, s.itemCountHotbarY, &s.itemCountScale, 6, 10.f, 10.f);
+        s.cooldownEnabled = true;   Place(s.cooldownAnchor, s.cooldownMargin, s.cooldownHotbarY, &s.cooldownScale, 3, -10.f, 10.f);
+        s.crosshairEnabled = true;  s.crosshairStyle = 3; s.crosshairSize = 5.f; s.crosshairThickness = 1.5f; s.crosshairGap = 2.f;
+        s.crosshairColor[0] = 0.2f; s.crosshairColor[1] = 1.f; s.crosshairColor[2] = 0.4f; s.crosshairColor[3] = 1.f;
+        s.crosshairOutline = true; s.crosshairAccent = false;
+    }
+
+    void PresetBattleRoyale(Settings& s) {
+        ClearHudModules(s);
+        s.nexusMatchEnabled = true; Place(s.nexusMatchAnchor, s.nexusMatchMargin, s.nexusMatchHotbarY, &s.nexusMatchScale, 1, 0.f, 0.f);
+        s.nexusMapEnabled = true;   Place(s.nexusMapAnchor, s.nexusMapMargin, s.nexusMapHotbarY, &s.nexusMapScale, 3, 0.f, 0.f);
+        s.nexusTimerEnabled = true; Place(s.nexusTimerAnchor, s.nexusTimerMargin, s.nexusTimerHotbarY, &s.nexusTimerScale, 2, 0.f, 0.f);
+        s.nexusRecapEnabled = true; Place(s.nexusRecapAnchor, s.nexusRecapMargin, s.nexusRecapHotbarY, &s.nexusRecapScale, 5, 0.f, 150.f);
+        s.armorEnabled = true;      Place(s.armorAnchor, s.armorMargin, s.armorHotbarY, &s.scale, 8, 8.f, 4.f);
+        s.layout = 1;
+        s.itemCountEnabled = true;  Place(s.itemCountAnchor, s.itemCountMargin, s.itemCountHotbarY, &s.itemCountScale, 6, 10.f, 10.f);
+        s.fpsEnabled = true;        Place(s.fpsAnchor, s.fpsMargin, s.fpsHotbarY, &s.fpsScale, 4, 10.f, 10.f);
+        s.serverInfoEnabled = true; Place(s.serverInfoAnchor, s.serverInfoMargin, s.serverInfoHotbarY, &s.serverInfoScale, 4, 10.f, 46.f);
+        s.serverInfoAddress = false; s.serverInfoPing = true; s.serverInfoPlayers = false;
+        s.crosshairEnabled = true;  s.crosshairStyle = 0; s.crosshairSize = 8.f; s.crosshairThickness = 2.f; s.crosshairGap = 3.f;
+        s.crosshairColor[0] = s.crosshairColor[1] = s.crosshairColor[2] = s.crosshairColor[3] = 1.f;
+        s.crosshairOutline = true; s.crosshairAccent = false;
+        s.nexusOnlyOnNexus = true;
+    }
+
+    void PresetVideo(Settings& s) {
+        ClearHudModules(s);   // ecran propre : rien de Nexus a l'image
+    }
+
+    void PresetMinimal(Settings& s) {
+        ClearHudModules(s);
+        s.fpsEnabled = true;    Place(s.fpsAnchor, s.fpsMargin, s.fpsHotbarY, &s.fpsScale, 1, 0.f, 0.f);
+        s.coordsEnabled = true; Place(s.coordsAnchor, s.coordsMargin, s.coordsHotbarY, &s.coordsScale, 1, 0.f, 38.f);
+        s.armorEnabled = true;  Place(s.armorAnchor, s.armorMargin, s.armorHotbarY, &s.scale, 8, 8.f, 4.f);
+        s.layout = 1;
+    }
+
+    struct HudPreset { const char* name; const char* desc; void (*apply)(Settings&); };
+    const HudPreset kHudPresets[] = {
+        { "PvP",           "FPS et ping, CPS/combo/portée, armure, touches, objets, recharges, réticule compétitif", PresetPvp },
+        { "Battle Royale", "Partie en direct, carte, chrono, récap, armure, objets, FPS et ping",               PresetBattleRoyale },
+        { "Vidéo",         "Écran propre : aucun élément de Nexus à l'image",                                    PresetVideo },
+        { "Minimal",       "FPS, coordonnées et armure, rien d'autre",                                           PresetMinimal },
+    };
+
     const char* DescHudProfiles() { return "Sauvegarde ton HUD sous un nom, recharge-le d'un coup et partage-le avec un code."; }
     void BodyHudProfiles(Settings& s) {
         static std::string newName, importCode, importName, renameFrom, renameTo, status;
@@ -1421,6 +1496,29 @@ namespace {
         }
         ImGui::PushTextWrapPos(0.f);
         ImGui::TextDisabled("Garde les modules activés, leurs positions et leurs réglages. Un nom déjà pris est remplacé.");
+        ImGui::PopTextWrapPos();
+
+        // --- HUD pre-faits
+        ImGui::Dummy({ 0.f, 4.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 2.f });
+        ImGui::TextUnformatted("HUD prêts à l'emploi");
+        for (const HudPreset& p : kHudPresets) {
+            ImGui::PushID(p.name);
+            if (ImGui::SmallButton("Charger")) {
+                Config::SaveHud("HUD précédent");   // annulation possible : l'ancien HUD est gardé
+                p.apply(s);
+                s.hudProfileCurrent.clear();
+                Config::SaveSettings();
+                say(std::string("HUD « ") + p.name + " » chargé. Ton ancien HUD est dans « HUD précédent ».", false);
+            }
+            ImGui::SameLine();
+            ImGui::TextUnformatted(p.name);
+            ImGui::PushTextWrapPos(0.f);
+            ImGui::TextDisabled("%s", p.desc);
+            ImGui::PopTextWrapPos();
+            ImGui::PopID();
+        }
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Charge-en un, déplace ce que tu veux (menu ouvert), puis sauvegarde-le sous ton nom.");
         ImGui::PopTextWrapPos();
 
         // --- Mes HUD
