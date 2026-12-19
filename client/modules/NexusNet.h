@@ -105,6 +105,20 @@ namespace NexusNet {
         unsigned long long fetchedAt = 0;
     };
 
+    // ---- /matches : parties ouvertes sur le serveur (en attente ou en cours) ------------
+    // Sert au module "Parties Nexus" : la prochaine partie qui va commencer, et celles en cours.
+    struct LiveMatch {
+        std::string server, game, gameName, state, mode;   // state : waiting, starting, flight, playing, ended
+        int waiting = -1, max = -1, alive = -1, total = -1;
+        long long duration = -1, updated = 0;
+        bool Open() const { return state == "waiting" || state == "starting"; }
+    };
+    struct MatchList {
+        State state = State::None;
+        std::vector<LiveMatch> matches;
+        unsigned long long fetchedAt = 0;
+    };
+
     // ---- /battle-royale/map -------------------------------------------------------------
     // Ile (la meme a chaque partie) : image vue de dessus, limites en blocs, lieux nommes.
     // La zone et le dirigeable viennent de la partie (Match) et sont recopies ici pour dessiner.
@@ -137,6 +151,7 @@ namespace NexusNet {
     Player      GetPlayer(const std::string& name, unsigned maxAgeMs);
     Leaderboard GetLeaderboard(const std::string& game, const std::string& stat, int limit, unsigned maxAgeMs);
     BrMap       GetMap(unsigned maxAgeMs);
+    MatchList   GetMatches(unsigned maxAgeMs);
     void        RefreshPlayer(const std::string& name);
 
     // Image d'une URL https (PNG). nullptr tant qu'elle n'est pas arrivee (la demande part

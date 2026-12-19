@@ -17,7 +17,9 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
+#include <vector>
 
 namespace {
     constexpr unsigned kStatsRefreshMs = 60000;   // stats : changent en fin de partie
@@ -990,5 +992,315 @@ void Hud::RenderNexusMap(bool edit) {
     }
     if (big) { ImGui::End(); return; }
     EndCard(c, s.nexusMapBgAlpha);
+    HudKit::End();
+}
+
+// =====================================================================================
+//  Suivi de la partie de Battle Royale (pour le chrono et le recap de fin de partie)
+//  Tout vient de /player : debut de la partie (match.started), mort, place, kills.
+// =====================================================================================
+namespace {
+    struct MatchTrack {
+        std::string key;                 // serveur + debut : identifie une partie
+        long long started = 0;
+        bool active = false;             // une partie suivie (en cours ou terminee)
+        bool done = false;               // elimine, vainqueur ou partie quittee
+        bool win = false, left = false;
+        int kills = -1, place = -1, total = -1, survival = 0;
+        std::string mode, gameName;
+        bool newBestSurvival = false, newBestWin = false;
+        unsigned long long doneTick = 0;     // GetTickCount64 de la fin (pour le recap)
+        unsigned long long lostTick = 0;     // partie plus visible dans l'API depuis...
+    };
+    MatchTrack g_track;
+
+    void FinishTrack(MatchTrack& t, double endAt) {
+        if (t.done) return;
+        t.done = true;
+        t.doneTick = GetTickCount64();
+        t.survival = (int)std::max(0.0, endAt - (double)t.started);
+        Settings& s = Config::GetSettings();
+        if (t.survival > 0 && !t.left) {
+            if (t.survival > s.nexusBestSurvival) { s.nexusBestSurvival = t.survival; t.newBestSurvival = true; }
+            if (t.win && (s.nexusBestWin <= 0 || t.survival < s.nexusBestWin)) { s.nexusBestWin = t.survival; t.newBestWin = true; }
+            if (t.newBestSurvival || t.newBestWin) Config::SaveSettings();
+        }
+    }
+
+    // A appeler a chaque image par les modules qui en ont besoin (une seule mise a jour par image).
+    const MatchTrack& TrackMatch() {
+        static int frame = -1;
+        if (frame == ImGui::GetFrameCount()) return g_track;
+        frame = ImGui::GetFrameCount();
+        MatchTrack& t = g_track;
+        bool demo = false;
+        const NexusNet::Player p = NexusNet::OnNexus() ? PlayerForMatch(false, demo) : NexusNet::Player{};
+        const NexusNet::Match& m = p.match;
+        const bool running = m.present && m.started > 0 &&
+                             (m.state == "flight" || m.state == "playing" || m.state == "ended");
+        if (running) {
+            const std::string key = m.server + "#" + std::to_string(m.started);
+            if (key != t.key) {
+                // Nouvelle partie : la precedente, si elle etait encore suivie, est consideree quittee
+                if (t.active && !t.done) { t.left = true; FinishTrack(t, NexusNet::ServerNow()); }
+                t = MatchTrack{};
+                t.key = key; t.started = m.started; t.active = true;
+            }
+            t.lostTick = 0;
+            if (t.done) {
+                // Apres ta mort, l'API peut encore donner ta place finale (ex. victoire de ton equipe)
+                if (m.place > 0) { t.place = m.place; if (m.place == 1) t.win = true; }
+                if (m.kills > t.kills) t.kills = m.kills;
+                return t;
+            }
+            t.kills = m.kills; t.place = m.place; t.total = m.total; t.mode = m.mode; t.gameName = m.gameName;
+            const bool dead = !m.meAlive || (m.place > 1);
+            const bool won = m.place == 1 || (m.state == "ended" && m.meAlive);
+            if (dead || won || m.state == "ended") {
+                t.win = won && !dead;
+                // Heure de la mort : celle de la reponse de l'API (au plus pres), sinon maintenant
+                const double end = m.updated > m.started ? (double)m.updated : NexusNet::ServerNow();
+                FinishTrack(t, end);
+            }
+        } else if (t.active && !t.done) {
+            // Plus de partie dans l'API (retour au lobby, deconnexion) : quittee apres 6 s
+            const unsigned long long now = GetTickCount64();
+            if (!t.lostTick) t.lostTick = now;
+            else if (now - t.lostTick > 6000) { t.left = true; FinishTrack(t, NexusNet::ServerNow() - 6.0); }
+        }
+        return t;
+    }
+
+    // "1:02:03" ou "12:34"
+    const char* LongClock(long long sec, char* buf, size_t n) {
+        sec = std::max(0LL, sec);
+        if (sec >= 3600) snprintf(buf, n, "%lld:%02lld:%02lld", sec / 3600, sec / 60 % 60, sec % 60);
+        else snprintf(buf, n, "%lld:%02lld", sec / 60, sec % 60);
+        return buf;
+    }
+}
+
+// =====================================================================================
+//  Chronometre de partie Battle Royale : temps depuis le debut + records
+// =====================================================================================
+void Hud::RenderNexusTimer(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!s.nexusTimerEnabled) return;
+    const MatchTrack& t = TrackMatch();
+    long long secs = -1;
+    bool frozen = false;
+    if (t.active && !t.done) secs = (long long)(NexusNet::ServerNow() - (double)t.started);
+    else if (t.active && t.done && GetTickCount64() - t.doneTick < 30000) { secs = t.survival; frozen = true; }
+    if (secs < 0 && !edit) return;
+    if (secs < 0) secs = 754;   // apercu
+
+    const float u = s.nexusTimerScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##nexustimer", s.nexusTimerAnchor, s.nexusTimerMargin, s.nexusTimerHotbarY,
+                               s.nexusTimerX, s.nexusTimerY, u, false, edit, s.nexusTimerBgAlpha)) { HudKit::End(); return; }
+    ImFont* bf = Bold();
+    char tbuf[24]; LongClock(secs, tbuf, sizeof(tbuf));
+    const float bigFs = 28.f * u;
+    const ImVec2 ts = Measure(bf, bigFs, tbuf);
+    // Ligne des records
+    char rec[96] = "";
+    if (s.nexusTimerShowBest) {
+        char a[24], b[24];
+        if (s.nexusBestSurvival > 0 && s.nexusBestWin > 0)
+            snprintf(rec, sizeof(rec), "Record %s  \xC2\xB7  Top 1 en %s", LongClock(s.nexusBestSurvival, a, sizeof(a)), LongClock(s.nexusBestWin, b, sizeof(b)));
+        else if (s.nexusBestSurvival > 0)
+            snprintf(rec, sizeof(rec), "Record de survie %s", LongClock(s.nexusBestSurvival, a, sizeof(a)));
+        else if (edit)
+            snprintf(rec, sizeof(rec), "Record 18:42  \xC2\xB7  Top 1 en 16:05");
+    }
+    const float recW = rec[0] ? Measure(ImGui::GetFont(), 12.5f * u, rec).x : 0.f;
+    Card c = BeginCard(std::max({ 150.f * u, ts.x, recW }), u);
+    float y = BrandRow(c, c.o, frozen ? "SURVIE" : "CHRONO BR") + 2.f * u;
+    // Record battu en direct : le chrono passe en dore
+    const bool beating = !frozen && s.nexusBestSurvival > 0 && secs > s.nexusBestSurvival;
+    const ImU32 col = (frozen && (t.newBestSurvival || t.newBestWin)) || beating ? Col(255, 214, 90, 1.f) : IM_COL32_WHITE;
+    Text(c.dl, bf, bigFs, c.o + ImVec2(0, y), col, tbuf);
+    y += ts.y + 2.f * u;
+    if (rec[0]) {
+        Text(c.dl, ImGui::GetFont(), 12.5f * u, c.o + ImVec2(0, y), Col(255, 255, 255, 0.55f), rec);
+        y += 16.f * u;
+    }
+    ImGui::Dummy({ c.w, y });
+    EndCard(c, s.nexusTimerBgAlpha);
+    HudKit::End();
+}
+
+// =====================================================================================
+//  Recap de fin de partie : place, kills, temps de survie, records battus
+// =====================================================================================
+void Hud::RenderNexusRecap(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!s.nexusRecapEnabled) return;
+    MatchTrack t = TrackMatch();
+    const unsigned long long showMs = (unsigned long long)std::clamp(s.nexusRecapSeconds, 3, 60) * 1000ULL;
+    const bool showing = t.active && t.done && GetTickCount64() - t.doneTick < showMs;
+    if (!showing) {
+        if (!edit) return;
+        t = MatchTrack{}; t.active = t.done = true; t.place = 3; t.total = 50; t.kills = 6; t.survival = 1012;
+        t.mode = "solo"; t.gameName = "Battle Royale"; t.newBestSurvival = true;
+    }
+
+    const float u = s.nexusRecapScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##nexusrecap", s.nexusRecapAnchor, s.nexusRecapMargin, s.nexusRecapHotbarY,
+                               s.nexusRecapX, s.nexusRecapY, u, false, edit, s.nexusRecapBgAlpha)) { HudKit::End(); return; }
+    Card c = BeginCard(300.f * u, u);
+    ImDrawList* dl = c.dl;
+    const ImVec2 p0 = c.o;
+    ImFont* bf = Bold();
+    float y = BrandRow(c, p0, "FIN DE PARTIE", t.mode.empty() ? nullptr : ModeName(t.mode)) + 6.f * u;
+
+    // Titre
+    char title[64];
+    if (t.win)                         snprintf(title, sizeof(title), "VICTOIRE ROYALE !");
+    else if (t.left && t.place <= 0)   snprintf(title, sizeof(title), "Partie quitt\xC3\xA9" "e");
+    else if (t.place > 0)              snprintf(title, sizeof(title), "%d%s place", t.place, t.place == 1 ? "re" : "e");
+    else                               snprintf(title, sizeof(title), "\xC3\x89limin\xC3\xA9");
+    const ImU32 tc = t.win ? Col(255, 214, 90, 1.f) : IM_COL32_WHITE;
+    Text(dl, bf, 24.f * u, p0 + ImVec2(0, y), tc, title);
+    if (!t.win && t.place > 0 && t.total > 0) {
+        const float tw = Measure(bf, 24.f * u, title).x;
+        char sub[24]; snprintf(sub, sizeof(sub), "sur %d", t.total);
+        Text(dl, ImGui::GetFont(), 14.f * u, p0 + ImVec2(tw + 6.f * u, y + 9.f * u), Col(255, 255, 255, 0.55f), sub);
+    }
+    y += 34.f * u;
+
+    // Tuiles : place, kills, survie
+    {
+        const float gap = 6.f * u, th = 50.f * u, tw = (c.w - 2.f * gap) / 3.f;
+        char pl[16], k[16], sv[24];
+        if (t.place > 0) snprintf(pl, sizeof(pl), "#%d", t.place); else snprintf(pl, sizeof(pl), t.win ? "#1" : "-");
+        if (t.kills >= 0) snprintf(k, sizeof(k), "%d", t.kills); else snprintf(k, sizeof(k), "-");
+        LongClock(t.survival, sv, sizeof(sv));
+        Tile(dl, p0 + ImVec2(0, y), { tw, th }, u, pl, "", "PLACE", t.win || (t.place > 0 && t.place <= 10) ? Col(255, 214, 90, 1.f) : IM_COL32_WHITE);
+        Tile(dl, p0 + ImVec2(tw + gap, y), { tw, th }, u, k, "", "KILLS", t.kills > 0 ? Col(110, 230, 130, 1.f) : IM_COL32_WHITE);
+        Tile(dl, p0 + ImVec2(2.f * (tw + gap), y), { tw, th }, u, sv, "", "SURVIE", IM_COL32_WHITE);
+        y += th + 6.f * u;
+    }
+
+    // Records battus
+    if (t.newBestSurvival || t.newBestWin) {
+        const char* msg = t.newBestWin ? "Nouveau record : victoire la plus rapide !" : "Nouveau record de survie !";
+        const ImVec2 tp = p0 + ImVec2(0, y);
+        const float th = 26.f * u;
+        dl->AddRectFilled(tp, tp + ImVec2(c.w, th), Col(255, 200, 60, 0.20f), 7.f * u);
+        const ImVec2 ts = Measure(bf, 13.5f * u, msg);
+        Text(dl, bf, 13.5f * u, tp + ImVec2((c.w - ts.x) * 0.5f, (th - ts.y) * 0.5f), Col(255, 214, 90, 1.f), msg);
+        y += th + 6.f * u;
+    }
+    // Barre de temps restant avant disparition
+    if (showing) {
+        const float k = 1.f - (float)(GetTickCount64() - t.doneTick) / (float)showMs;
+        Bar(dl, p0 + ImVec2(0, y), c.w, 3.f * u, k, AccentU(0.8f));
+        y += 9.f * u;
+    }
+    ImGui::Dummy({ c.w, std::max(0.f, y - 6.f * u) });
+    EndCard(c, s.nexusRecapBgAlpha);
+    HudKit::End();
+}
+
+// =====================================================================================
+//  Parties Nexus : parties qui se remplissent (a rejoindre) et parties en cours (/matches)
+// =====================================================================================
+namespace {
+    // Ordre : la partie qui va commencer, puis celles qui se remplissent (les plus pleines
+    // d'abord), puis celles en cours.
+    int GameRank(const NexusNet::LiveMatch& m) {
+        if (m.state == "starting") return 0;
+        if (m.state == "waiting") return 1;
+        return 2;
+    }
+
+    void CheckGamesAlert(const NexusNet::MatchList& l) {
+        static std::map<std::string, bool> alerted;   // serveur -> deja signale pour ce remplissage
+        static unsigned long long lastToast = 0;
+        for (const auto& m : l.matches) {
+            const bool filling = m.Open() && m.waiting >= 2;
+            bool& was = alerted[m.server];
+            if (filling && !was) {
+                was = true;
+                const unsigned long long now = GetTickCount64();
+                if (now - lastToast < 30000) continue;
+                lastToast = now;
+                char buf[160];
+                if (m.max > 0) snprintf(buf, sizeof(buf), "Nexus Network : une partie de %s (%s) se remplit, %d/%d joueurs",
+                                         m.gameName.c_str(), ModeName(m.mode), m.waiting, m.max);
+                else snprintf(buf, sizeof(buf), "Nexus Network : une partie de %s (%s) se remplit", m.gameName.c_str(), ModeName(m.mode));
+                Hud::Toast(buf, false);
+            } else if (!m.Open()) {
+                was = false;   // partie lancee : la prochaine du meme serveur sera signalee
+            }
+        }
+    }
+}
+
+void Hud::RenderNexusGames(bool edit) {
+    Settings& s = Config::GetSettings();
+    if (!Visible(s.nexusGamesEnabled, edit)) return;
+    if (!edit && s.nexusGamesHideInMatch) {
+        const MatchTrack& t = TrackMatch();
+        if (t.active && !t.done) return;
+    }
+    NexusNet::MatchList l = NexusNet::GetMatches(10000);
+    if (!edit && l.state == NexusNet::State::Ok && s.nexusGamesAlert) CheckGamesAlert(l);
+    if (edit && (l.state != NexusNet::State::Ok || l.matches.empty())) {
+        l.state = NexusNet::State::Ok; l.matches.clear();
+        NexusNet::LiveMatch a; a.server = "br-1"; a.gameName = "Battle Royale"; a.mode = "solo"; a.state = "waiting"; a.waiting = 18; a.max = 50;
+        NexusNet::LiveMatch b; b.server = "br-2"; b.gameName = "Battle Royale"; b.mode = "duo"; b.state = "playing"; b.alive = 23; b.total = 48; b.duration = 312;
+        l.matches = { a, b };
+    }
+    if (!edit && (l.state != NexusNet::State::Ok)) return;
+    std::vector<NexusNet::LiveMatch> list = l.matches;
+    std::stable_sort(list.begin(), list.end(), [](const auto& a, const auto& b) {
+        const int ra = GameRank(a), rb = GameRank(b);
+        if (ra != rb) return ra < rb;
+        return a.waiting > b.waiting;
+    });
+    if ((int)list.size() > std::clamp(s.nexusGamesMax, 1, 8)) list.resize(std::clamp(s.nexusGamesMax, 1, 8));
+
+    const float u = s.nexusGamesScale * HudKit::ResFactor();
+    if (!HudKit::BeginAnchored("##nexusgames", s.nexusGamesAnchor, s.nexusGamesMargin, s.nexusGamesHotbarY,
+                               s.nexusGamesX, s.nexusGamesY, u, false, edit, s.nexusGamesBgAlpha)) { HudKit::End(); return; }
+    Card c = BeginCard(236.f * u, u);
+    ImDrawList* dl = c.dl;
+    const ImVec2 p0 = c.o;
+    ImFont* bf = Bold();
+    float y = BrandRow(c, p0, "PARTIES NEXUS") + 6.f * u;
+    if (list.empty()) {
+        y += CardMessage(c, p0 + ImVec2(0, y), "Aucune partie ouverte pour l'instant");
+    }
+    for (const auto& m : list) {
+        const ImVec2 tp = p0 + ImVec2(0, y);
+        const float th = 42.f * u;
+        const bool open = m.Open();
+        dl->AddRectFilled(tp, tp + ImVec2(c.w, th), Col(255, 255, 255, 0.055f), 7.f * u);
+        const ImU32 side = m.state == "starting" ? Col(110, 230, 130, 1.f) : open ? AccentU(1.f) : Col(255, 120, 120, 0.9f);
+        dl->AddRectFilled(tp, tp + ImVec2(3.f * u, th), side, 7.f * u, ImDrawFlags_RoundCornersLeft);
+        Text(dl, bf, 14.f * u, tp + ImVec2(12.f * u, 5.f * u), IM_COL32_WHITE, m.gameName.empty() ? "Partie" : m.gameName.c_str());
+        if (!m.mode.empty()) {
+            const char* mode = ModeName(m.mode);
+            const float w = Measure(bf, 11.f * u, mode).x + 12.f * u;
+            Pill(dl, tp + ImVec2(c.w - w - 6.f * u, 5.f * u), u, mode, AccentU(0.28f), AccentU(1.f));
+        }
+        char line[64];
+        if (m.state == "starting")      snprintf(line, sizeof(line), "D\xC3\xA9marre maintenant !");
+        else if (open && m.max > 0)     snprintf(line, sizeof(line), "En attente \xC2\xB7 %d/%d joueurs", std::max(0, m.waiting), m.max);
+        else if (open)                  snprintf(line, sizeof(line), "En attente de joueurs");
+        else if (m.state == "flight")   snprintf(line, sizeof(line), "Dirigeable \xC2\xB7 %d joueurs", std::max(0, m.total));
+        else if (m.alive >= 0) {
+            char d[16]; Clock(m.duration, d, sizeof(d));
+            if (m.duration >= 0) snprintf(line, sizeof(line), "En cours \xC2\xB7 %d en vie \xC2\xB7 %s", m.alive, d);
+            else snprintf(line, sizeof(line), "En cours \xC2\xB7 %d en vie", m.alive);
+        } else snprintf(line, sizeof(line), "En cours");
+        Text(dl, ImGui::GetFont(), 12.5f * u, tp + ImVec2(12.f * u, 23.f * u), Col(255, 255, 255, 0.6f), line);
+        if (open && m.max > 0)
+            Bar(dl, tp + ImVec2(12.f * u, th - 5.f * u), c.w - 24.f * u, 2.5f * u, std::max(0, m.waiting) / (float)m.max, side);
+        y += th + 5.f * u;
+    }
+    ImGui::Dummy({ c.w, std::max(0.f, y - 5.f * u) });
+    EndCard(c, s.nexusGamesBgAlpha);
     HudKit::End();
 }

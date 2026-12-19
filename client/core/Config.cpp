@@ -270,8 +270,10 @@ void Config::LoadOffsets() {
     LOG_INFO("Signatures chargees (%zu niveaux dans la chaine joueur)", g_offsets.playerChain.size());
 }
 
-void Config::LoadSettings() {
-    const std::wstring f = DataPath(L"client.ini");
+namespace {
+// Lit les reglages d'un fichier .ini (client.ini, ou un profil de HUD) par-dessus les valeurs actuelles :
+// une cle absente garde sa valeur.
+void LoadSettingsFile(const std::wstring& f) {
     const wchar_t* f_ = f.c_str();
     Settings& s = g_settings;
     s.armorEnabled   = ReadInt(f_, L"armor", L"enabled", s.armorEnabled) != 0;
@@ -626,6 +628,49 @@ void Config::LoadSettings() {
     s.pauseReminderEnabled = ReadInt(f_, L"pause_reminder", L"enabled", s.pauseReminderEnabled) != 0;
     s.pauseReminderMinutes = static_cast<int>(ReadInt(f_, L"pause_reminder", L"minutes", s.pauseReminderMinutes));
     s.deathShotEnabled = ReadInt(f_, L"death_screenshot", L"enabled", s.deathShotEnabled) != 0;
+    s.cleanShotEnabled = ReadInt(f_, L"screenshot", L"clean_enabled", s.cleanShotEnabled) != 0;
+    s.cleanShotKey = static_cast<int>(ReadInt(f_, L"screenshot", L"clean_key", s.cleanShotKey));
+    s.nexusTimerEnabled = ReadInt(f_, L"nexus_timer", L"enabled", s.nexusTimerEnabled) != 0;
+    s.nexusTimerX = ReadFloat(f_, L"nexus_timer", L"x", s.nexusTimerX);
+    s.nexusTimerY = ReadFloat(f_, L"nexus_timer", L"y", s.nexusTimerY);
+    s.nexusTimerAnchor = static_cast<int>(ReadInt(f_, L"nexus_timer", L"anchor", s.nexusTimerAnchor));
+    s.nexusTimerMargin = ReadFloat(f_, L"nexus_timer", L"margin", s.nexusTimerMargin);
+    s.nexusTimerHotbarY = ReadFloat(f_, L"nexus_timer", L"hotbar_y", s.nexusTimerHotbarY);
+    s.nexusTimerScale = ReadFloat(f_, L"nexus_timer", L"scale", s.nexusTimerScale);
+    s.nexusTimerBgAlpha = ReadFloat(f_, L"nexus_timer", L"bg_transparency", s.nexusTimerBgAlpha);
+    s.nexusTimerShowBest = ReadInt(f_, L"nexus_timer", L"show_best", s.nexusTimerShowBest) != 0;
+    s.nexusBestSurvival = static_cast<int>(ReadInt(f_, L"nexus_timer", L"best_survival", s.nexusBestSurvival));
+    s.nexusBestWin = static_cast<int>(ReadInt(f_, L"nexus_timer", L"best_win", s.nexusBestWin));
+    s.nexusRecapEnabled = ReadInt(f_, L"nexus_recap", L"enabled", s.nexusRecapEnabled) != 0;
+    s.nexusRecapX = ReadFloat(f_, L"nexus_recap", L"x", s.nexusRecapX);
+    s.nexusRecapY = ReadFloat(f_, L"nexus_recap", L"y", s.nexusRecapY);
+    s.nexusRecapAnchor = static_cast<int>(ReadInt(f_, L"nexus_recap", L"anchor", s.nexusRecapAnchor));
+    s.nexusRecapMargin = ReadFloat(f_, L"nexus_recap", L"margin", s.nexusRecapMargin);
+    s.nexusRecapHotbarY = ReadFloat(f_, L"nexus_recap", L"hotbar_y", s.nexusRecapHotbarY);
+    s.nexusRecapScale = ReadFloat(f_, L"nexus_recap", L"scale", s.nexusRecapScale);
+    s.nexusRecapBgAlpha = ReadFloat(f_, L"nexus_recap", L"bg_transparency", s.nexusRecapBgAlpha);
+    s.nexusRecapSeconds = static_cast<int>(ReadInt(f_, L"nexus_recap", L"seconds", s.nexusRecapSeconds));
+    s.nexusGamesEnabled = ReadInt(f_, L"nexus_games", L"enabled", s.nexusGamesEnabled) != 0;
+    s.nexusGamesX = ReadFloat(f_, L"nexus_games", L"x", s.nexusGamesX);
+    s.nexusGamesY = ReadFloat(f_, L"nexus_games", L"y", s.nexusGamesY);
+    s.nexusGamesAnchor = static_cast<int>(ReadInt(f_, L"nexus_games", L"anchor", s.nexusGamesAnchor));
+    s.nexusGamesMargin = ReadFloat(f_, L"nexus_games", L"margin", s.nexusGamesMargin);
+    s.nexusGamesHotbarY = ReadFloat(f_, L"nexus_games", L"hotbar_y", s.nexusGamesHotbarY);
+    s.nexusGamesScale = ReadFloat(f_, L"nexus_games", L"scale", s.nexusGamesScale);
+    s.nexusGamesBgAlpha = ReadFloat(f_, L"nexus_games", L"bg_transparency", s.nexusGamesBgAlpha);
+    s.nexusGamesMax = static_cast<int>(ReadInt(f_, L"nexus_games", L"max", s.nexusGamesMax));
+    s.nexusGamesHideInMatch = ReadInt(f_, L"nexus_games", L"hide_in_match", s.nexusGamesHideInMatch) != 0;
+    s.nexusGamesAlert = ReadInt(f_, L"nexus_games", L"alert", s.nexusGamesAlert) != 0;
+    s.lagAlertEnabled = ReadInt(f_, L"lag_alert", L"enabled", s.lagAlertEnabled) != 0;
+    s.lagAlertMs = static_cast<int>(ReadInt(f_, L"lag_alert", L"ms", s.lagAlertMs));
+    s.lagAlertRecovered = ReadInt(f_, L"lag_alert", L"recovered", s.lagAlertRecovered) != 0;
+    s.hudProfileKey = static_cast<int>(ReadInt(f_, L"hud_profiles", L"key", s.hudProfileKey));
+    s.hudProfileCurrent = static_cast<int>(ReadInt(f_, L"hud_profiles", L"current", s.hudProfileCurrent));
+    for (int i = 0; i < 3; ++i) {
+        const std::wstring key = L"name_" + std::to_wstring(i + 1);
+        const std::string v = ReadStr(f_, L"hud_profiles", key.c_str());
+        if (!v.empty()) s.hudProfileNames[i] = v.substr(0, 24);
+    }
     s.fpsBoost.enabled = ReadInt(f_, L"fps_boost", L"enabled", s.fpsBoost.enabled) != 0;
     s.fpsBoost.simpleGraphics = ReadInt(f_, L"fps_boost", L"simple_graphics", s.fpsBoost.simpleGraphics) != 0;
     s.fpsBoost.particles = ReadInt(f_, L"fps_boost", L"particles", s.fpsBoost.particles) != 0;
@@ -643,8 +688,7 @@ void Config::LoadSettings() {
     s.fpsBoostPriority = ReadInt(f_, L"fps_boost", L"priority", s.fpsBoostPriority) != 0;
 }
 
-void Config::SaveSettings() {
-    const std::wstring f = DataPath(L"client.ini");
+void SaveSettingsFile(const std::wstring& f) {
     const wchar_t* f_ = f.c_str();
     const Settings& s = g_settings;
     auto b = [](bool v) { return std::wstring(v ? L"1" : L"0"); };
@@ -995,6 +1039,51 @@ void Config::SaveSettings() {
     WriteVal(f_, L"pause_reminder", L"enabled", b(s.pauseReminderEnabled));
     WriteVal(f_, L"pause_reminder", L"minutes", n(s.pauseReminderMinutes));
     WriteVal(f_, L"death_screenshot", L"enabled", b(s.deathShotEnabled));
+    WriteVal(f_, L"screenshot", L"clean_enabled", b(s.cleanShotEnabled));
+    WriteVal(f_, L"screenshot", L"clean_key", n(s.cleanShotKey));
+    WriteVal(f_, L"nexus_timer", L"enabled", b(s.nexusTimerEnabled));
+    WriteVal(f_, L"nexus_timer", L"x", n(s.nexusTimerX));
+    WriteVal(f_, L"nexus_timer", L"y", n(s.nexusTimerY));
+    WriteVal(f_, L"nexus_timer", L"anchor", n(s.nexusTimerAnchor));
+    WriteVal(f_, L"nexus_timer", L"margin", n(s.nexusTimerMargin));
+    WriteVal(f_, L"nexus_timer", L"hotbar_y", n(s.nexusTimerHotbarY));
+    WriteVal(f_, L"nexus_timer", L"scale", n(s.nexusTimerScale));
+    WriteVal(f_, L"nexus_timer", L"bg_transparency", n(s.nexusTimerBgAlpha));
+    WriteVal(f_, L"nexus_timer", L"show_best", b(s.nexusTimerShowBest));
+    WriteVal(f_, L"nexus_timer", L"best_survival", n(s.nexusBestSurvival));
+    WriteVal(f_, L"nexus_timer", L"best_win", n(s.nexusBestWin));
+    WriteVal(f_, L"nexus_recap", L"enabled", b(s.nexusRecapEnabled));
+    WriteVal(f_, L"nexus_recap", L"x", n(s.nexusRecapX));
+    WriteVal(f_, L"nexus_recap", L"y", n(s.nexusRecapY));
+    WriteVal(f_, L"nexus_recap", L"anchor", n(s.nexusRecapAnchor));
+    WriteVal(f_, L"nexus_recap", L"margin", n(s.nexusRecapMargin));
+    WriteVal(f_, L"nexus_recap", L"hotbar_y", n(s.nexusRecapHotbarY));
+    WriteVal(f_, L"nexus_recap", L"scale", n(s.nexusRecapScale));
+    WriteVal(f_, L"nexus_recap", L"bg_transparency", n(s.nexusRecapBgAlpha));
+    WriteVal(f_, L"nexus_recap", L"seconds", n(s.nexusRecapSeconds));
+    WriteVal(f_, L"nexus_games", L"enabled", b(s.nexusGamesEnabled));
+    WriteVal(f_, L"nexus_games", L"x", n(s.nexusGamesX));
+    WriteVal(f_, L"nexus_games", L"y", n(s.nexusGamesY));
+    WriteVal(f_, L"nexus_games", L"anchor", n(s.nexusGamesAnchor));
+    WriteVal(f_, L"nexus_games", L"margin", n(s.nexusGamesMargin));
+    WriteVal(f_, L"nexus_games", L"hotbar_y", n(s.nexusGamesHotbarY));
+    WriteVal(f_, L"nexus_games", L"scale", n(s.nexusGamesScale));
+    WriteVal(f_, L"nexus_games", L"bg_transparency", n(s.nexusGamesBgAlpha));
+    WriteVal(f_, L"nexus_games", L"max", n(s.nexusGamesMax));
+    WriteVal(f_, L"nexus_games", L"hide_in_match", b(s.nexusGamesHideInMatch));
+    WriteVal(f_, L"nexus_games", L"alert", b(s.nexusGamesAlert));
+    WriteVal(f_, L"lag_alert", L"enabled", b(s.lagAlertEnabled));
+    WriteVal(f_, L"lag_alert", L"ms", n(s.lagAlertMs));
+    WriteVal(f_, L"lag_alert", L"recovered", b(s.lagAlertRecovered));
+    WriteVal(f_, L"hud_profiles", L"key", n(s.hudProfileKey));
+    WriteVal(f_, L"hud_profiles", L"current", n(s.hudProfileCurrent));
+    for (int i = 0; i < 3; ++i) {
+        const std::wstring key = L"name_" + std::to_wstring(i + 1);
+        const std::string& v = s.hudProfileNames[i];
+        std::wstring w(v.size(), L'\0');
+        w.resize(MultiByteToWideChar(CP_UTF8, 0, v.data(), (int)v.size(), w.data(), (int)w.size()));
+        WriteVal(f_, L"hud_profiles", key.c_str(), w);
+    }
     WriteVal(f_, L"fps_boost", L"enabled", b(s.fpsBoost.enabled));
     WriteVal(f_, L"fps_boost", L"simple_graphics", b(s.fpsBoost.simpleGraphics));
     WriteVal(f_, L"fps_boost", L"particles", b(s.fpsBoost.particles));
@@ -1011,8 +1100,62 @@ void Config::SaveSettings() {
     WriteVal(f_, L"fps_boost", L"render_distance", n(s.fpsBoost.renderDistance));
     WriteVal(f_, L"fps_boost", L"priority", b(s.fpsBoostPriority));
 }
+} // namespace
 
 std::vector<QuickCommand>& Config::Commands() { return g_commands; }
+
+void Config::LoadSettings() { LoadSettingsFile(DataPath(L"client.ini")); }
+void Config::SaveSettings() { SaveSettingsFile(DataPath(L"client.ini")); }
+
+// ---- Profils de HUD -------------------------------------------------------------------
+// Un profil est un instantane complet des reglages (meme format que client.ini) dans
+// %APPDATA%\Nexus\profiles\hud_N.ini. Au chargement, on garde ce qui n'est pas de la
+// disposition : comptes et cle d'API, records, noms des profils, apparence du menu, Boost FPS.
+namespace {
+    std::filesystem::path ProfilePath(int i) {
+        std::filesystem::path d = g_dataFolder / L"profiles";
+        std::error_code ec; std::filesystem::create_directories(d, ec);
+        return d / (L"hud_" + std::to_wstring(i + 1) + L".ini");
+    }
+}
+
+bool Config::HudProfileExists(int i) {
+    if (i < 0 || i >= kHudProfiles) return false;
+    std::error_code ec;
+    return std::filesystem::exists(ProfilePath(i), ec);
+}
+
+void Config::SaveHudProfile(int i) {
+    if (i < 0 || i >= kHudProfiles) return;
+    const std::filesystem::path p = ProfilePath(i);
+    std::error_code ec; std::filesystem::remove(p, ec);   // repart d'un fichier propre
+    g_settings.hudProfileCurrent = i;
+    SaveSettingsFile(p.wstring());
+    SaveSettings();
+    LOG_INFO("Profil de HUD %d enregistre (%s)", i + 1, g_settings.hudProfileNames[i].c_str());
+}
+
+bool Config::LoadHudProfile(int i) {
+    if (!HudProfileExists(i)) return false;
+    const Settings keep = g_settings;
+    LoadSettingsFile(ProfilePath(i).wstring());
+    Settings& s = g_settings;
+    // Ce qui ne fait pas partie d'une disposition de HUD
+    s.nexusApiKey = keep.nexusApiKey; s.nexusName = keep.nexusName; s.hiveName = keep.hiveName;
+    s.nexusBestSurvival = keep.nexusBestSurvival; s.nexusBestWin = keep.nexusBestWin;
+    for (int k = 0; k < kHudProfiles; ++k) s.hudProfileNames[k] = keep.hudProfileNames[k];
+    s.hudProfileKey = keep.hudProfileKey;
+    s.menuBlockMode = keep.menuBlockMode; s.menuSort = keep.menuSort; s.menuFilter = keep.menuFilter;
+    for (int k = 0; k < 3; ++k) s.accent[k] = keep.accent[k];
+    s.accentRainbow = keep.accentRainbow; s.accentRainbowSpeed = keep.accentRainbowSpeed;
+    s.devMenuOnBlur = keep.devMenuOnBlur; s.chatKey = keep.chatKey;
+    s.fpsBoost = keep.fpsBoost; s.fpsBoostPriority = keep.fpsBoostPriority;
+    s.discordEnabled = keep.discordEnabled;
+    s.hudProfileCurrent = i;
+    SaveSettings();
+    LOG_INFO("Profil de HUD %d charge (%s)", i + 1, s.hudProfileNames[i].c_str());
+    return true;
+}
 
 void Config::LoadCommands() {
     g_commands.clear();

@@ -552,6 +552,10 @@ namespace {
             Ui::Render();
             ImGui::Render();
             frameBegun = false;          // frame ImGui fermee par Render()
+            // Capture propre : AVANT le dessin de l'overlay -> le jeu seul, sans le HUD Nexus.
+            if (Screenshot::PollCleanRequest()) {
+                if (g_api == Api::DX12) CaptureDx12(sc); else CaptureDx11(sc);
+            }
             if (g_api == Api::DX12) RenderDx12(sc); else RenderDx11(sc);
 
             // Capture d'ecran : APRES le dessin de l'overlay -> l'image contient tout ce que le

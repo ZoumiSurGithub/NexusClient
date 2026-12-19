@@ -727,11 +727,32 @@ namespace {
     }
 
     void BodyCrosshair(Settings& s) {
-        static const char* styles[] = { "Croix", "Point", "Cercle", "Croix + point" };
-        RowLabel("Forme");       Segmented("chstyle", &s.crosshairStyle, styles, 4);
+        // Preregles : un clic donne un reticule complet, a ajuster ensuite
+        struct Preset { const char* name; int style; float size, th, gap; float col[4]; bool outline; };
+        static const Preset presets[] = {
+            { "Classique",   0, 8.f, 2.f, 3.f, { 1.f, 1.f, 1.f, 1.f },    true  },
+            { "Compétitif",  3, 5.f, 1.5f, 2.f, { 0.2f, 1.f, 0.4f, 1.f }, true  },
+            { "Point rouge", 1, 4.f, 3.f, 0.f, { 1.f, 0.25f, 0.25f, 1.f }, true  },
+            { "Cercle",      5, 9.f, 1.5f, 0.f, { 0.3f, 0.9f, 1.f, 1.f },  false },
+        };
+        ImGui::TextDisabled("Préréglages");
+        for (int i = 0; i < IM_ARRAYSIZE(presets); ++i) {
+            if (i) ImGui::SameLine(0.f, 4.f);
+            if (ImGui::Button(presets[i].name)) {
+                const Preset& p = presets[i];
+                s.crosshairStyle = p.style; s.crosshairSize = p.size; s.crosshairThickness = p.th; s.crosshairGap = p.gap;
+                for (int k = 0; k < 4; ++k) s.crosshairColor[k] = p.col[k];
+                s.crosshairOutline = p.outline; s.crosshairAccent = false;
+            }
+        }
+        ImGui::Dummy({ 0.f, 2.f });
+        static const char* styles[] = { "Croix", "Point", "Cercle", "Croix + point", "T", "Cercle + point", "Carré" };
+        RowLabel("Forme");
+        if (s.crosshairStyle < 0 || s.crosshairStyle >= IM_ARRAYSIZE(styles)) s.crosshairStyle = 0;
+        ImGui::Combo("##chstyle", &s.crosshairStyle, styles, IM_ARRAYSIZE(styles));
         RowLabel("Taille");      ImGui::SliderFloat("##chsize", &s.crosshairSize, 2.f, 30.f, "%.0f px");
         RowLabel("Épaisseur");   ImGui::SliderFloat("##chth", &s.crosshairThickness, 1.f, 6.f, "%.1f px");
-        if (s.crosshairStyle == 0 || s.crosshairStyle == 3) {
+        if (s.crosshairStyle == 0 || s.crosshairStyle == 3 || s.crosshairStyle == 4) {
             RowLabel("Écart");   ImGui::SliderFloat("##chgap", &s.crosshairGap, 0.f, 15.f, "%.0f px");
         }
         RowToggle("Couleur d'accent", &s.crosshairAccent);
@@ -1163,6 +1184,66 @@ namespace {
         NexusAge(p.fetchedAt);
     }
 
+    // Compte utilise par les modules de partie (le reglage complet est dans « Stats Nexus Network »)
+    void NexusAccountLine() {
+        const std::string me = NexusNet::MyName();
+        ImGui::PushTextWrapPos(0.f);
+        if (me.empty()) ImGui::TextDisabled("Pseudo inconnu : indique-le dans « Stats Nexus Network ».");
+        else ImGui::TextDisabled("Compte : %s (réglable dans « Stats Nexus Network »)", me.c_str());
+        ImGui::PopTextWrapPos();
+    }
+
+    void FormatDuration(int sec, char* buf, size_t n) {
+        if (sec <= 0) { snprintf(buf, n, "aucun"); return; }
+        if (sec >= 3600) snprintf(buf, n, "%d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60);
+        else snprintf(buf, n, "%d:%02d", sec / 60, sec % 60);
+    }
+
+    void BodyNexusTimer(Settings& s) {
+        NexusAccountLine();
+        PosControls("nexustimer", s.nexusTimerAnchor, s.nexusTimerMargin, s.nexusTimerHotbarY, &s.nexusTimerScale, 0.6f, 3.0f, &s.nexusTimerBgAlpha);
+        RowToggle("Afficher mes records", &s.nexusTimerShowBest);
+        char a[24], b[24];
+        FormatDuration(s.nexusBestSurvival, a, sizeof(a));
+        FormatDuration(s.nexusBestWin, b, sizeof(b));
+        RowLabel("Plus longue survie");     ImGui::TextUnformatted(a);
+        RowLabel("Victoire la plus rapide"); ImGui::TextUnformatted(b);
+        if ((s.nexusBestSurvival > 0 || s.nexusBestWin > 0) && ImGui::SmallButton("Effacer mes records")) {
+            s.nexusBestSurvival = 0; s.nexusBestWin = 0; Config::SaveSettings();
+        }
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Démarre tout seul au début de chaque partie de Battle Royale (heure donnée par le serveur) "
+                            "et s'arrête à ta mort. Le chrono passe en doré quand tu bats ton record.");
+        ImGui::PopTextWrapPos();
+    }
+
+    void BodyNexusRecap(Settings& s) {
+        NexusAccountLine();
+        PosControls("nexusrecap", s.nexusRecapAnchor, s.nexusRecapMargin, s.nexusRecapHotbarY, &s.nexusRecapScale, 0.6f, 3.0f, &s.nexusRecapBgAlpha);
+        RowLabel("Affiché pendant");  ImGui::SliderInt("##recapsec", &s.nexusRecapSeconds, 3, 60, "%d s");
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("À ta mort ou à ta victoire : ta place, tes kills et ton temps de survie, "
+                            "avec les records battus (ceux du Chrono BR).");
+        ImGui::PopTextWrapPos();
+    }
+
+    void BodyNexusGames(Settings& s) {
+        PosControls("nexusgames", s.nexusGamesAnchor, s.nexusGamesMargin, s.nexusGamesHotbarY, &s.nexusGamesScale, 0.6f, 3.0f, &s.nexusGamesBgAlpha);
+        RowLabel("Parties affichées");  ImGui::SliderInt("##gamesmax", &s.nexusGamesMax, 1, 8, "%d");
+        RowToggle("Cacher pendant mes parties", &s.nexusGamesHideInMatch);
+        RowToggle("Prévenir quand une partie se remplit", &s.nexusGamesAlert);
+        RowToggle("Seulement sur Nexus Network", &s.nexusOnlyOnNexus);
+        if (ImGui::Button("Rejoindre Nexus Network")) NexusNet::OpenJoin();
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Les parties ouvertes du serveur (API /matches, toutes les 10 s) : "
+                            "celles qui se remplissent d'abord, puis celles en cours.");
+        ImGui::PopTextWrapPos();
+    }
+
+    const char* DescNexusTimer() { return "Temps écoulé depuis le début de ta partie de Battle Royale, avec tes records."; }
+    const char* DescNexusRecap() { return "Résumé de fin de partie : place, kills et temps de survie."; }
+    const char* DescNexusGames() { return "Les parties de Nexus Network qui se remplissent et celles en cours."; }
+
     const char* DescNexusStats()  { return "Ton grade, ton niveau et tes stats Battle Royale sur Nexus Network."; }
     const char* DescNexusMatch()  { return "Ta partie de Battle Royale en direct : joueurs en vie, zone, tes kills."; }
     const char* DescNexusMap()    { return "Carte de l'île du Battle Royale avec la zone qui se referme et le dirigeable."; }
@@ -1284,11 +1365,69 @@ namespace {
     const char* DescCooldowns() { return "Secondes restantes avant de pouvoir réutiliser une perle, une corne, une lance..."; }
     const char* DescServer()    { return "Adresse, ping et nombre de joueurs du serveur."; }
     const char* DescWaypoints() { return "Enregistre des positions avec une touche et suis la flèche pour y revenir."; }
-    const char* DescCrosshair() { return "Réticule à ton goût : forme, taille, couleur et contour."; }
+    const char* DescCrosshair() { return "Réticule à ton goût : 7 formes, préréglages, taille, couleur et contour."; }
     const char* DescItemCount() { return "Nombre de totems, perles, flèches et pommes dorées dans ton inventaire."; }
     const char* DescStats()     { return "Durée, distance parcourue et morts de la session."; }
     const char* DescStopwatch() { return "Chronomètre au clavier, pour un parcours ou un speedrun."; }
     const char* DescModList()   { return "Liste des modules activés, dans un coin de l'écran."; }
+    const char* DescCleanShot() { return "Une touche pour une capture du jeu seul, sans le HUD de Nexus."; }
+    void BodyCleanShot(Settings& s) {
+        RowLabel("Touche"); KeyBindButton("##cleankey", &s.cleanShotKey);
+        ImGui::Dummy({ 0.f, 4.f });
+        if (ImGui::Button("Ouvrir le dossier##clean"))
+            ShellExecuteW(nullptr, L"open", Screenshot::Folder().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Même dossier que les captures, nom en « _propre ». Pour cacher aussi l'interface "
+                            "de Minecraft, appuie d'abord sur F1.");
+        ImGui::PopTextWrapPos();
+    }
+
+    const char* DescLagAlert() { return "Te prévient quand le ping du serveur monte trop (lag)."; }
+    void BodyLagAlert(Settings& s) {
+        RowLabel("Seuil");  RecoSliderInt("##lagms", &s.lagAlertMs, 60, 500, "%d ms", 150, "150 ms");
+        RowToggle("Prévenir quand ça revient", &s.lagAlertRecovered);
+        const Network::ServerInfo srv = Network::GetServer();
+        RowLabel("Ping actuel");
+        if (!srv.active) ImGui::TextDisabled("pas sur un serveur");
+        else if (srv.pingMs >= 0) ImGui::Text("%d ms", srv.pingMs);
+        else ImGui::TextDisabled("en attente");
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Ping mesuré toutes les 5 s. Alerte après 2 mesures de suite au-dessus du seuil, "
+                            "au plus une par minute. Pour voir le ping en permanence : « Infos serveur ».");
+        ImGui::PopTextWrapPos();
+    }
+
+    const char* DescHudProfiles() { return "Change toute la disposition du HUD d'un coup : PvP, Battle Royale, vidéo..."; }
+    void BodyHudProfiles(Settings& s) {
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("« Enregistrer » garde les modules activés, leurs positions et leurs réglages. "
+                            "« Charger » les remet d'un coup (tes comptes, records et couleurs du menu ne changent pas).");
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy({ 0.f, 4.f });
+        for (int i = 0; i < Config::kHudProfiles; ++i) {
+            ImGui::PushID(i);
+            const bool exists = Config::HudProfileExists(i);
+            const bool current = s.hudProfileCurrent == i;
+            const float bw = ImGui::CalcTextSize("Enregistrer").x + ImGui::GetStyle().FramePadding.x * 2.f;
+            const float lw = ImGui::CalcTextSize("Charger").x + ImGui::GetStyle().FramePadding.x * 2.f;
+            ImGui::SetNextItemWidth(-(bw + lw + ImGui::GetStyle().ItemSpacing.x * 2.f + 18.f));
+            if (ImGui::InputText("##pname", &s.hudProfileNames[i]) && s.hudProfileNames[i].size() > 24)
+                s.hudProfileNames[i].resize(24);
+            ImGui::SameLine();
+            ImGui::TextColored(current ? Ui::AccentColor() : ImVec4(0, 0, 0, 0), "\xE2\x97\x8F");   // pastille : profil actif
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!exists);
+            if (ImGui::Button("Charger")) Config::LoadHudProfile(i);
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Enregistrer")) Config::SaveHudProfile(i);
+            ImGui::PopID();
+        }
+        ImGui::Dummy({ 0.f, 4.f });
+        RowLabel("Profil suivant");  KeyBindButton("hudprofkey", &s.hudProfileKey);
+        ImGui::TextDisabled("La touche passe au profil enregistré suivant, en jeu.");
+    }
+
     const char* DescPause()     { return "Notification qui te rappelle de faire une pause."; }
     const char* DescDeathShot() { return "Capture d'écran automatique à ta mort, coordonnées dans le nom du fichier."; }
     const char* DescFpsBoost()  { return "Coupe les effets graphiques et animations qui coûtent des FPS, sans changer le gameplay."; }
@@ -1972,6 +2111,9 @@ namespace {
         { "nexus",     0, "Stats Nexus Network",     DescNexusStats, [](Settings& s) { return &s.nexusStatsEnabled; }, nullptr,                       0, false, IcNexus,    BodyNexusStats },
         { "nexusmatch",0, "Partie Battle Royale",    DescNexusMatch, [](Settings& s) { return &s.nexusMatchEnabled; }, nullptr,                       0, false, IcNexus,    BodyNexusMatch },
         { "nexusmap",  0, "Carte Battle Royale",     DescNexusMap,   [](Settings& s) { return &s.nexusMapEnabled; },   nullptr,                       0, false, IcNexus,    BodyNexusMap },
+        { "nexustimer",0, "Chrono Battle Royale",    DescNexusTimer, [](Settings& s) { return &s.nexusTimerEnabled; }, nullptr,                       0, false, IcNexus,    BodyNexusTimer },
+        { "nexusrecap",0, "Récap de fin de partie",  DescNexusRecap, [](Settings& s) { return &s.nexusRecapEnabled; }, nullptr,                       0, false, IcNexus,    BodyNexusRecap },
+        { "nexusgames",0, "Parties Nexus",           DescNexusGames, [](Settings& s) { return &s.nexusGamesEnabled; }, nullptr,                       0, false, IcNexus,    BodyNexusGames },
         { "nexusfind", 2, "Recherche Nexus Network", DescNexusLookup,nullptr,                                          nullptr,                       0, false, IcNexus,    BodyNexusLookup },
         { "fps",      0, "Compteur FPS",            DescFps,        [](Settings& s) { return &s.fpsEnabled; },        nullptr,                       0, false, IcGauge,  BodyFps },
         { "cps",      0, "CPS, Combo & Reach",      DescCps,        [](Settings& s) { return &s.cpsComboEnabled; },   nullptr,                       0, false, IcCursor, BodyCps },
@@ -2006,6 +2148,9 @@ namespace {
         { "pause",    2, "Rappel de pause",         DescPause,      [](Settings& s) { return &s.pauseReminderEnabled; }, nullptr,                    0, false, IcClock,    BodyPauseReminder },
         { "fpsboost", 1, "Boost FPS",               DescFpsBoost,   [](Settings& s) { return &s.fpsBoost.enabled; },  nullptr,                       0, false, IcBolt,     BodyFpsBoost },
         { "deathshot",2, "Capture à la mort",       DescDeathShot,  [](Settings& s) { return &s.deathShotEnabled; },  nullptr,                       0, false, IcCamera,   nullptr },
+        { "cleanshot",2, "Capture propre",          DescCleanShot,  [](Settings& s) { return &s.cleanShotEnabled; },  nullptr,                       0, false, IcCamera,   BodyCleanShot },
+        { "lagalert", 2, "Alerte de lag",           DescLagAlert,   [](Settings& s) { return &s.lagAlertEnabled; },   nullptr,                       0, false, IcGlobe,    BodyLagAlert },
+        { "hudprof",  0, "Profils de HUD",          DescHudProfiles,nullptr,                                          nullptr,                       0, false, IcHud,      BodyHudProfiles },
     };
     constexpr int kModuleCount = IM_ARRAYSIZE(kModules);
 
@@ -2172,6 +2317,31 @@ ImVec4 Ui::AccentColor(float a) {
     return { c[0], c[1], c[2], a };
 }
 
+namespace {
+    // Touche "profil de HUD suivant" (en jeu, menu et chat fermes) : charge le prochain profil enregistre.
+    void PollHudProfileKey(bool menuOpen) {
+        Settings& s = Config::GetSettings();
+        static bool was = false;
+        const HWND game = InputHook::Window();
+        const bool live = !menuOpen && game && GetForegroundWindow() == game && !ChatOverlay::IsChatOpen();
+        const bool down = live && s.hudProfileKey > 0 && (GetAsyncKeyState(s.hudProfileKey) & 0x8000) != 0;
+        const bool edge = down && !was;
+        was = down;
+        if (!edge) return;
+        for (int k = 1; k <= Config::kHudProfiles; ++k) {
+            const int i = ((s.hudProfileCurrent < 0 ? -1 : s.hudProfileCurrent) + k) % Config::kHudProfiles;
+            if (!Config::HudProfileExists(i)) continue;
+            if (Config::LoadHudProfile(i)) {
+                char buf[96];
+                snprintf(buf, sizeof(buf), "Profil de HUD : %s", Config::GetSettings().hudProfileNames[i].c_str());
+                Hud::Toast(buf, false);
+            }
+            return;
+        }
+        Hud::Toast("Aucun profil de HUD enregistr\xC3\xA9 (menu > Profils de HUD)", true);
+    }
+}
+
 void Ui::Render() {
     ApplyTheme();
     FpsBoost::Tick();   // Boost FPS : priorite du processus selon le reglage
@@ -2240,6 +2410,10 @@ void Ui::Render() {
     Hud::RenderNexusStats(open);
     Hud::RenderNexusMatch(open);
     Hud::RenderNexusMap(open);
+    Hud::RenderNexusTimer(open);
+    Hud::RenderNexusRecap(open);
+    Hud::RenderNexusGames(open);
+    PollHudProfileKey(open);       // touche "profil de HUD suivant"
     Hud::RenderCrosshair(open);
     Hud::RenderItemCounter(open);
     Hud::RenderSessionStats(open);
@@ -2281,7 +2455,8 @@ namespace {
             { "##serverinfo", "server" },   { "##itemcount", "itemcount" },   { "##sessionstats", "stats" },
             { "##stopwatch", "stopwatch" }, { "##modulelist", "modlist" },    { "##hivestats", "hive" },
             { "##hivesession", "hivesess" },{ "##nexusstats", "nexus" },      { "##nexusmatch", "nexusmatch" },
-            { "##nexusmap", "nexusmap" },
+            { "##nexusmap", "nexusmap" },   { "##nexustimer", "nexustimer" }, { "##nexusrecap", "nexusrecap" },
+            { "##nexusgames", "nexusgames" },
         };
         const char* id = nullptr;
         for (const auto& e : kHudToModule) if (win == e.window) { id = e.module; break; }

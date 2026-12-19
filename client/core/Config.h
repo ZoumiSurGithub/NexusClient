@@ -294,6 +294,9 @@ struct Settings {
     // Capture d'ecran (enregistree dans %APPDATA%\Nexus\screenshots)
     bool  screenshotEnabled = false;
     int   screenshotKey = 0x71;                    // VK_F2 par defaut
+    // Capture propre : meme dossier, mais prise AVANT le dessin du HUD Nexus (image du jeu seule)
+    bool  cleanShotEnabled = false;
+    int   cleanShotKey = 0x78;                     // VK_F9 par defaut
 
     // Chat
     int   chatKey = 'T';      // touche "Ouvrir le chat" du jeu (code virtuel)
@@ -464,6 +467,37 @@ struct Settings {
     bool  nexusMapInfoTeam = true;   //   mon equipe (coequipiers en vie)
     bool  nexusMapInfoKills = true;  //   mes kills
     bool  nexusMapInfoTime = false;  //   duree de la partie
+    // Chronometre de partie BR : temps depuis le debut (match.started de l'API) + meilleurs temps
+    bool  nexusTimerEnabled = false;
+    float nexusTimerX = 10.f, nexusTimerY = 10.f;
+    int   nexusTimerAnchor = 2;          // haut-centre
+    float nexusTimerMargin = 0.f;
+    float nexusTimerHotbarY = 140.f;
+    float nexusTimerScale = 1.f;
+    float nexusTimerBgAlpha = 1.0f;
+    bool  nexusTimerShowBest = true;     // afficher le record a cote
+    int   nexusBestSurvival = 0;         // record : plus longue survie (s), 0 = aucun
+    int   nexusBestWin = 0;              // record : victoire la plus rapide (s), 0 = aucune
+    // Recap de fin de partie BR (place, kills, temps de survie)
+    bool  nexusRecapEnabled = false;
+    float nexusRecapX = 10.f, nexusRecapY = 10.f;
+    int   nexusRecapAnchor = 5;          // bas-centre
+    float nexusRecapMargin = 0.f;
+    float nexusRecapHotbarY = 120.f;
+    float nexusRecapScale = 1.f;
+    float nexusRecapBgAlpha = 1.0f;
+    int   nexusRecapSeconds = 12;        // duree d'affichage
+    // Parties Nexus : prochaines parties qui se remplissent et parties en cours (/matches)
+    bool  nexusGamesEnabled = false;
+    float nexusGamesX = 10.f, nexusGamesY = 10.f;
+    int   nexusGamesAnchor = 1;
+    float nexusGamesMargin = 0.f;
+    float nexusGamesHotbarY = 200.f;
+    float nexusGamesScale = 1.f;
+    float nexusGamesBgAlpha = 1.0f;
+    int   nexusGamesMax = 4;             // lignes affichees au plus
+    bool  nexusGamesHideInMatch = true;  // cache pendant tes propres parties
+    bool  nexusGamesAlert = true;        // notification quand une partie commence a se remplir
 
     // Alerte de durabilite : notification quand une piece passe sous le seuil
     bool  duraAlertEnabled = false;
@@ -472,7 +506,7 @@ struct Settings {
 
     // Reticule personnalise (dessine au centre de l'ecran, en jeu uniquement)
     bool  crosshairEnabled = false;
-    int   crosshairStyle = 0;            // 0 croix, 1 point, 2 cercle, 3 croix + point
+    int   crosshairStyle = 0;            // 0 croix, 1 point, 2 cercle, 3 croix + point, 4 T, 5 cercle + point, 6 carre
     float crosshairSize = 8.f;           // demi-longueur des branches / rayon (px a 1080p)
     float crosshairThickness = 2.f;
     float crosshairGap = 3.f;            // ecart au centre (croix)
@@ -532,6 +566,16 @@ struct Settings {
     bool  pauseReminderEnabled = false;
     int   pauseReminderMinutes = 60;
 
+    // Alerte de lag : notification quand le ping du serveur depasse le seuil
+    bool  lagAlertEnabled = false;
+    int   lagAlertMs = 150;
+    bool  lagAlertRecovered = true;      // prevenir aussi quand la connexion redevient normale
+
+    // Profils de HUD : instantanes des reglages des modules (%APPDATA%\Nexus\profiles\N.ini)
+    std::string hudProfileNames[3] = { "PvP", "Battle Royale", "Vid\xC3\xA9o" };
+    int   hudProfileKey = 0;             // touche pour passer au profil suivant (0 = aucune)
+    int   hudProfileCurrent = -1;        // dernier profil charge (-1 = aucun)
+
     // Capture d'ecran automatique a la mort
     bool  deathShotEnabled = false;
 
@@ -556,6 +600,12 @@ namespace Config {
     void LoadSettings();
     void SaveSettings();
     void ResetSettings();   // remet tous les reglages par defaut
+
+    // Profils de HUD : 3 emplacements (%APPDATA%\\Nexus\\profiles\\hud_N.ini)
+    constexpr int kHudProfiles = 3;
+    bool HudProfileExists(int i);
+    void SaveHudProfile(int i);       // instantane des reglages actuels
+    bool LoadHudProfile(int i);       // applique (garde comptes, records, apparence du menu)
 
     Offsets& GetOffsets();
     Settings& GetSettings();

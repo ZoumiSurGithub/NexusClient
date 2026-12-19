@@ -46,7 +46,12 @@ namespace Hud {
     void RenderClock(bool editMode);      // heure reelle + duree de session
     void RenderSpeed(bool editMode);      // vitesse en blocs/s
     void RenderWaypoint(bool editMode);   // distance + fleche vers le point de repere
-    void RenderNotifications();           // repere enregistre, alerte de durabilite
+    void RenderNotifications();           // repere enregistre, alerte de durabilite, alerte de lag
+    void Toast(const char* text, bool warn); // notification courte au centre de l'ecran (texte UTF-8)
+    // Nexus Network : chrono de partie, recap de fin de partie, parties ouvertes du serveur
+    void RenderNexusTimer(bool editMode);
+    void RenderNexusRecap(bool editMode);
+    void RenderNexusGames(bool editMode);
     void RenderCooldowns(bool editMode);  // secondes restantes des objets en recharge
     void RenderServerInfo(bool editMode); // adresse, ping, joueurs du serveur
     void RenderHiveStats(bool editMode);  // The Hive : niveau, victoires, K/D du jeu choisi

@@ -9,6 +9,10 @@ namespace Screenshot {
     // (menu ferme : detecte via GetAsyncKeyState ; menu ouvert : via RequestCapture() du hook clavier).
     bool PollRequest();
 
+    // Capture propre : vrai au moment ou la touche "capture propre" est pressee. A appeler
+    // AVANT le dessin de l'overlay : l'image ne contient alors que le jeu, sans le HUD Nexus.
+    bool PollCleanRequest();
+
     // Demande une capture (appelee par le hook clavier quand le menu est ouvert, car la touche
     // y est bloquee pour le jeu et GetAsyncKeyState peut ne pas la voir).
     void RequestCapture();
