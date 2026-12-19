@@ -378,6 +378,7 @@ void LoadSettingsFile(const std::wstring& f) {
     s.accentRainbow      = ReadInt (f_, L"ui", L"accent_rainbow", s.accentRainbow) != 0;
     s.accentRainbowSpeed = ReadFloat(f_, L"ui", L"accent_rainbow_speed", s.accentRainbowSpeed);
     s.welcomeMessage     = ReadInt (f_, L"ui", L"welcome_message", s.welcomeMessage) != 0;
+    s.menuCloseOnTeleport = ReadInt(f_, L"ui", L"menu_close_on_tp", s.menuCloseOnTeleport) != 0;
     s.devMenuOnBlur      = ReadInt (f_, L"ui", L"dev_menu_on_blur", s.devMenuOnBlur) != 0;
     s.menuSort           = std::clamp(static_cast<int>(ReadInt(f_, L"ui", L"menu_sort", s.menuSort)), 0, 4);
     s.menuFilter         = std::clamp(static_cast<int>(ReadInt(f_, L"ui", L"menu_filter", s.menuFilter)), 0, 3);
@@ -788,6 +789,7 @@ void SaveSettingsFile(const std::wstring& f) {
     WriteVal(f_, L"ui", L"accent_rainbow", b(s.accentRainbow));
     WriteVal(f_, L"ui", L"accent_rainbow_speed", n(s.accentRainbowSpeed));
     WriteVal(f_, L"ui", L"welcome_message", b(s.welcomeMessage));
+    WriteVal(f_, L"ui", L"menu_close_on_tp", b(s.menuCloseOnTeleport));
     WriteVal(f_, L"ui", L"dev_menu_on_blur", b(s.devMenuOnBlur));
     WriteVal(f_, L"ui", L"menu_sort", n(s.menuSort));
     WriteVal(f_, L"ui", L"menu_filter", n(s.menuFilter));
@@ -1181,6 +1183,7 @@ bool Config::LoadHud(const std::string& name) {
     for (int k = 0; k < 3; ++k) s.accent[k] = keep.accent[k];
     s.accentRainbow = keep.accentRainbow; s.accentRainbowSpeed = keep.accentRainbowSpeed;
     s.devMenuOnBlur = keep.devMenuOnBlur; s.chatKey = keep.chatKey;
+    s.menuCloseOnTeleport = keep.menuCloseOnTeleport;
     s.fpsBoost = keep.fpsBoost; s.fpsBoostPriority = keep.fpsBoostPriority;
     s.discordEnabled = keep.discordEnabled;
     s.hudProfileCurrent = name;

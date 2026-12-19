@@ -710,6 +710,8 @@ namespace {
     }
 }
 
+void Hud::CloseBigMap() { g_bigToggled = false; }
+
 void Hud::RenderNexusMap(bool edit) {
     Settings& s = Config::GetSettings();
     const bool big = BigMapWanted(s, edit);
