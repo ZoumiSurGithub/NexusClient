@@ -943,6 +943,62 @@ namespace {
         dl->AddRect(ImVec2(cx - half, cy - half), ImVec2(cx + half, cy + half), IM_COL32(0, 0, 0, 180), 1.5f, 0, 1.f);                  // contour
     }
 
+    // Contour de la carte ronde : MEME polygone que le fond et la bordure (AddCircle* a 54
+    // segments, sommets sur le rayon). Les cellules du bord sont decoupees sur ce polygone :
+    // plus de cases qui depassent de l'anneau, plus de trous noirs entre terrain et bordure.
+    constexpr int kMmCircleSeg = 54;
+
+    // Dessine une case (quadrilatere convexe q[0..3], deja tourne avec la carte) decoupee au
+    // disque (centre c, rayon r). Cases entierement dedans : dessinees telles quelles ; sur le
+    // bord : Sutherland-Hodgman sur les cotes du polygone (seulement ~1 % des cases).
+    void MmCellInCircle(ImDrawList* dl, const ImVec2& c, float r, const ImVec2 q[4], ImU32 col) {
+        const float cx = (q[0].x + q[2].x) * 0.5f - c.x, cy = (q[0].y + q[2].y) * 0.5f - c.y;
+        const float hx = (q[2].x - q[0].x) * 0.5f, hy = (q[2].y - q[0].y) * 0.5f;
+        const float d = sqrtf(cx * cx + cy * cy), diag = sqrtf(hx * hx + hy * hy);
+        // Apotheme du polygone (distance du centre au milieu d'un cote) : dedans si d+diag <= apo.
+        static const float kApo = cosf(3.14159265f / kMmCircleSeg);
+        if (d + diag <= r * kApo) { dl->AddConvexPolyFilled(q, 4, col); return; }
+        if (d - diag >= r) return;                                   // entierement dehors
+        static ImVec2 dir[kMmCircleSeg];                             // sommets du polygone unite
+        static bool init = false;
+        if (!init) {
+            for (int i = 0; i < kMmCircleSeg; ++i) {
+                const float a = (float)i / kMmCircleSeg * 2.f * 3.14159265f;   // comme PathArcTo d'ImGui
+                dir[i] = ImVec2(cosf(a), sinf(a));
+            }
+            init = true;
+        }
+        ImVec2 bufA[kMmCircleSeg + 8], bufB[kMmCircleSeg + 8];
+        ImVec2* in = bufA; ImVec2* out = bufB;
+        int n = 4;
+        for (int k = 0; k < 4; ++k) in[k] = q[k];
+        for (int i = 0; i < kMmCircleSeg && n >= 3; ++i) {
+            const ImVec2 a(c.x + dir[i].x * r, c.y + dir[i].y * r);
+            const ImVec2& dn = dir[(i + 1) % kMmCircleSeg];
+            const ImVec2 b(c.x + dn.x * r, c.y + dn.y * r);
+            // Normale interieure de l'arete a->b (vers le centre).
+            const float nx = -(b.y - a.y), ny = b.x - a.x;
+            const float sgn = ((c.x - a.x) * nx + (c.y - a.y) * ny) >= 0.f ? 1.f : -1.f;
+            auto side = [&](const ImVec2& p) { return ((p.x - a.x) * nx + (p.y - a.y) * ny) * sgn; };
+            bool allIn = true;                                       // cote qui ne coupe pas la case
+            for (int k = 0; k < n; ++k) if (side(in[k]) < 0.f) { allIn = false; break; }
+            if (allIn) continue;
+            int m = 0;
+            for (int k = 0; k < n; ++k) {
+                const ImVec2& p = in[k]; const ImVec2& qq = in[(k + 1) % n];
+                const float sp = side(p), sq = side(qq);
+                if (sp >= 0.f) out[m++] = p;
+                if ((sp >= 0.f) != (sq >= 0.f)) {
+                    const float t = sp / (sp - sq);
+                    out[m++] = ImVec2(p.x + (qq.x - p.x) * t, p.y + (qq.y - p.y) * t);
+                }
+                if (m >= kMmCircleSeg + 6) break;
+            }
+            ImVec2* tmp = in; in = out; out = tmp; n = m;
+        }
+        if (n >= 3) dl->AddConvexPolyFilled(in, n, col);
+    }
+
     inline ImVec4 MmLerp(const ImVec4& a, const ImVec4& b, float t) {
         return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, 1.f);
     }
@@ -1001,7 +1057,7 @@ void Hud::RenderMinimap(bool edit) {
     const int bgA = (int)(210 * s.minimapBgAlpha);
 
     // Fond (rond ou carre).
-    if (circle) dl->AddCircleFilled(c, radius, IM_COL32(10, 11, 18, bgA), 54);
+    if (circle) dl->AddCircleFilled(c, radius, IM_COL32(10, 11, 18, bgA), kMmCircleSeg);
     else        dl->AddRectFilled(p0, mapP1, IM_COL32(10, 11, 18, bgA), rounding);
 
     const bool rotate = s.minimapRotate;
@@ -1023,14 +1079,33 @@ void Hud::RenderMinimap(bool edit) {
     // et on lit son cache. Aucun getBlock sur le thread de rendu -> plus de course/crash.
     Game::MinimapSetActive(true, Rs);   // terrain (vraies couleurs) toujours actif
 
-    // Masque de forme : dans/hors de la carte (disque si ronde, carre sinon).
+    // Masque de forme. Carte ronde : chaque case est decoupee au disque (MmCellInCircle), donc
+    // rien ne depasse de la bordure et il n'y a plus de trous le long du bord. Carte carree :
+    // le PushClipRect ci-dessous suffit.
     const float cellHalf = blockPx * 0.72f + 0.5f;   // cellules un peu plus pleines -> rendu plus lisse
-    const float maskR = radius - cellHalf;                   // cellules entierement dans le disque
-    const float maskR2 = maskR * maskR;
+    const float cullR = radius + cellHalf * 1.4143f;         // au-dela, la case est hors de la carte
     auto inShape = [&](float px, float py) -> bool {
         const float ddx = px - c.x, ddy = py - c.y;
-        if (circle) return ddx * ddx + ddy * ddy <= maskR2;
-        return fabsf(ddx) <= radius - 1.f && fabsf(ddy) <= radius - 1.f;
+        if (circle) return ddx * ddx + ddy * ddy <= cullR * cullR;
+        return fabsf(ddx) <= radius + cellHalf && fabsf(ddy) <= radius + cellHalf;
+    };
+    // Une case = le VRAI carre du bloc, tourne avec la carte (avant : carre droit agrandi de
+    // 44 % qui ne tournait pas -> blocs qui se chevauchent, bords en escalier, routes en dents
+    // de scie quand la carte n'est pas alignee nord/sud). Axes du bloc a l'ecran :
+    float uxx, uxy, uzx, uzy; toMap(1.f, 0.f, uxx, uxy); toMap(0.f, 1.f, uzx, uzy);
+    {   // demi-cotes + ~0.4 px pour qu'aucune fente ne reste entre deux cases voisines
+        const float h = 0.5f * blockPx + 0.4f, k = h / (std::max)(1e-3f, sqrtf(uxx * uxx + uxy * uxy));
+        uxx *= k; uxy *= k; uzx *= k; uzy *= k;
+    }
+    auto drawCell = [&](float px, float py, ImU32 col) {
+        const ImVec2 q[4] = { ImVec2(px - uxx - uzx, py - uxy - uzy), ImVec2(px + uxx - uzx, py + uxy - uzy),
+                              ImVec2(px + uxx + uzx, py + uxy + uzy), ImVec2(px - uxx + uzx, py - uxy + uzy) };
+        // Sans anti-crenelage : sinon chaque case a un liseré transparent -> grille de fines lignes.
+        const ImDrawListFlags fl = dl->Flags;
+        dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;
+        if (circle) MmCellInCircle(dl, c, radius, q, col);
+        else        dl->AddConvexPolyFilled(q, 4, col);
+        dl->Flags = fl;
     };
 
     dl->PushClipRect(ImVec2(p0.x, p0.y), ImVec2(mapP1.x, mapP1.y), true);
@@ -1053,7 +1128,6 @@ void Hud::RenderMinimap(bool edit) {
             // leger ombrage de pente) ; sinon relief par hauteur, et eau (y<=62) en bleu.
             const int kSeaLevel = 62;
             const ImVec4 lo(0.16f, 0.22f, 0.16f, 1.f), mid(0.33f, 0.44f, 0.26f, 1.f), hi(0.80f, 0.82f, 0.74f, 1.f);
-            const float half = cellHalf;
             // Ombrage de pente (compare au voisin NO) : facteur de luminosite.
             auto slope = [&](int h, int dx, int dz) {
                 auto itn = g_h.find(MmKey(exi + dx - 1, ezi + dz - 1));
@@ -1091,7 +1165,7 @@ void Hud::RenderMinimap(bool edit) {
                                        (int)(base.y * sh * 255) > 255 ? 255 : (int)(base.y * sh * 255),
                                        (int)(base.z * sh * 255) > 255 ? 255 : (int)(base.z * sh * 255), 255);
                     }
-                    dl->AddRectFilled(ImVec2(px - half, py - half), ImVec2(px + half, py + half), col);
+                    drawCell(px, py, col);
                 }
             }
         }
@@ -1207,7 +1281,7 @@ void Hud::RenderMinimap(bool edit) {
                     const int k = (int)(hash(wx, wz) % 9u) - 4;                        // grain
                     col = IM_COL32((int)((96 + k) * sh), (int)((158 + k) * sh), (int)((58 + k) * sh), 255);
                 }
-                dl->AddRectFilled(ImVec2(px - cellHalf, py - cellHalf), ImVec2(px + cellHalf, py + cellHalf), col);
+                drawCell(px, py, col);
             }
         }
         // Marqueurs d'exemple (memes regles d'affichage qu'en partie).
@@ -1269,8 +1343,8 @@ void Hud::RenderMinimap(bool edit) {
     // Bordure du cadre (double anneau propre, style Xaero).
     const ImU32 acBorder = ImGui::ColorConvertFloat4ToU32(Ui::AccentColor(0.95f));
     if (circle) {
-        dl->AddCircle(c, radius, IM_COL32(0, 0, 0, 200), 54, 3.2f * scale);
-        dl->AddCircle(c, radius, acBorder, 54, 1.6f * scale);
+        dl->AddCircle(c, radius, IM_COL32(0, 0, 0, 200), kMmCircleSeg, 3.2f * scale);
+        dl->AddCircle(c, radius, acBorder, kMmCircleSeg, 1.6f * scale);
     } else {
         dl->AddRect(p0, mapP1, IM_COL32(0, 0, 0, 200), rounding, 0, 3.2f * scale);
         dl->AddRect(p0, mapP1, acBorder, rounding, 0, 1.6f * scale);
