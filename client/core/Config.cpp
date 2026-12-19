@@ -9,6 +9,7 @@
 #include <fstream>
 #include <cstdio>
 #include <algorithm>
+#include <iterator>
 
 namespace {
     std::filesystem::path g_folder;        // dossier de la DLL (offsets.ini de developpement)
@@ -16,6 +17,12 @@ namespace {
     Offsets g_offsets;
     Settings g_settings;
     std::vector<QuickCommand> g_commands;
+
+    std::wstring Widen(const std::string& v) {
+        std::wstring w(v.size(), L'\0');
+        w.resize(MultiByteToWideChar(CP_UTF8, 0, v.data(), (int)v.size(), w.data(), (int)w.size()));
+        return w;
+    }
 
     std::wstring IniPath(const wchar_t* name) { return (g_folder / name).wstring(); }        // a cote de la DLL
     std::wstring DataPath(const wchar_t* name) { return (g_dataFolder / name).wstring(); }    // dans AppData
@@ -665,12 +672,7 @@ void LoadSettingsFile(const std::wstring& f) {
     s.lagAlertMs = static_cast<int>(ReadInt(f_, L"lag_alert", L"ms", s.lagAlertMs));
     s.lagAlertRecovered = ReadInt(f_, L"lag_alert", L"recovered", s.lagAlertRecovered) != 0;
     s.hudProfileKey = static_cast<int>(ReadInt(f_, L"hud_profiles", L"key", s.hudProfileKey));
-    s.hudProfileCurrent = static_cast<int>(ReadInt(f_, L"hud_profiles", L"current", s.hudProfileCurrent));
-    for (int i = 0; i < 3; ++i) {
-        const std::wstring key = L"name_" + std::to_wstring(i + 1);
-        const std::string v = ReadStr(f_, L"hud_profiles", key.c_str());
-        if (!v.empty()) s.hudProfileNames[i] = v.substr(0, 24);
-    }
+    s.hudProfileCurrent = ReadStr(f_, L"hud_profiles", L"current");
     s.fpsBoost.enabled = ReadInt(f_, L"fps_boost", L"enabled", s.fpsBoost.enabled) != 0;
     s.fpsBoost.simpleGraphics = ReadInt(f_, L"fps_boost", L"simple_graphics", s.fpsBoost.simpleGraphics) != 0;
     s.fpsBoost.particles = ReadInt(f_, L"fps_boost", L"particles", s.fpsBoost.particles) != 0;
@@ -1076,14 +1078,7 @@ void SaveSettingsFile(const std::wstring& f) {
     WriteVal(f_, L"lag_alert", L"ms", n(s.lagAlertMs));
     WriteVal(f_, L"lag_alert", L"recovered", b(s.lagAlertRecovered));
     WriteVal(f_, L"hud_profiles", L"key", n(s.hudProfileKey));
-    WriteVal(f_, L"hud_profiles", L"current", n(s.hudProfileCurrent));
-    for (int i = 0; i < 3; ++i) {
-        const std::wstring key = L"name_" + std::to_wstring(i + 1);
-        const std::string& v = s.hudProfileNames[i];
-        std::wstring w(v.size(), L'\0');
-        w.resize(MultiByteToWideChar(CP_UTF8, 0, v.data(), (int)v.size(), w.data(), (int)w.size()));
-        WriteVal(f_, L"hud_profiles", key.c_str(), w);
-    }
+    WriteVal(f_, L"hud_profiles", L"current", Widen(s.hudProfileCurrent));
     WriteVal(f_, L"fps_boost", L"enabled", b(s.fpsBoost.enabled));
     WriteVal(f_, L"fps_boost", L"simple_graphics", b(s.fpsBoost.simpleGraphics));
     WriteVal(f_, L"fps_boost", L"particles", b(s.fpsBoost.particles));
@@ -1107,43 +1102,80 @@ std::vector<QuickCommand>& Config::Commands() { return g_commands; }
 void Config::LoadSettings() { LoadSettingsFile(DataPath(L"client.ini")); }
 void Config::SaveSettings() { SaveSettingsFile(DataPath(L"client.ini")); }
 
-// ---- Profils de HUD -------------------------------------------------------------------
-// Un profil est un instantane complet des reglages (meme format que client.ini) dans
-// %APPDATA%\Nexus\profiles\hud_N.ini. Au chargement, on garde ce qui n'est pas de la
-// disposition : comptes et cle d'API, records, noms des profils, apparence du menu, Boost FPS.
+// ---- HUD sauvegardes ---------------------------------------------------------------------
+// Un HUD sauvegarde est un instantane complet des reglages (meme format que client.ini) dans
+// %APPDATA%\Nexus\huds\<nom>.ini. Au chargement, on garde ce qui n'est pas de la disposition :
+// comptes et cle d'API, records, apparence du menu, Boost FPS. Les fichiers se partagent tels quels.
+std::filesystem::path Config::HudFolder() {
+    std::filesystem::path d = g_dataFolder / L"huds";
+    std::error_code ec; std::filesystem::create_directories(d, ec);
+    return d;
+}
+
+std::string Config::CleanHudName(const std::string& name) {
+    std::string out;
+    for (unsigned char c : name) {
+        if (c < 32 || std::strchr("<>:\"/\\|?*", c)) continue;   // interdits dans un nom de fichier Windows
+        out += static_cast<char>(c);
+    }
+    while (!out.empty() && (out.back() == ' ' || out.back() == '.')) out.pop_back();
+    while (!out.empty() && out.front() == ' ') out.erase(out.begin());
+    if (out.size() > 40) out.resize(40);
+    while (!out.empty() && (static_cast<unsigned char>(out.back()) & 0xC0) == 0x80) out.pop_back();   // UTF-8 coupe
+    if (!out.empty() && (static_cast<unsigned char>(out.back()) & 0x80)) out.pop_back();
+    return out;
+}
+
 namespace {
-    std::filesystem::path ProfilePath(int i) {
-        std::filesystem::path d = g_dataFolder / L"profiles";
-        std::error_code ec; std::filesystem::create_directories(d, ec);
-        return d / (L"hud_" + std::to_wstring(i + 1) + L".ini");
+    std::filesystem::path HudPath(const std::string& name) {
+        return Config::HudFolder() / (Widen(name) + L".ini");
+    }
+    std::string Narrow(const std::wstring& w) {
+        std::string s(w.size() * 4, '\0');
+        s.resize(WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), (int)s.size(), nullptr, nullptr));
+        return s;
     }
 }
 
-bool Config::HudProfileExists(int i) {
-    if (i < 0 || i >= kHudProfiles) return false;
+std::vector<std::string> Config::HudSaves() {
+    std::vector<std::string> out;
     std::error_code ec;
-    return std::filesystem::exists(ProfilePath(i), ec);
+    for (const auto& e : std::filesystem::directory_iterator(HudFolder(), ec)) {
+        if (!e.is_regular_file(ec) || e.path().extension() != L".ini") continue;
+        out.push_back(Narrow(e.path().stem().wstring()));
+    }
+    std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) {
+        return _stricmp(a.c_str(), b.c_str()) < 0;
+    });
+    return out;
 }
 
-void Config::SaveHudProfile(int i) {
-    if (i < 0 || i >= kHudProfiles) return;
-    const std::filesystem::path p = ProfilePath(i);
+bool Config::SaveHud(const std::string& raw) {
+    const std::string name = CleanHudName(raw);
+    if (name.empty()) return false;
+    const std::filesystem::path p = HudPath(name);
     std::error_code ec; std::filesystem::remove(p, ec);   // repart d'un fichier propre
-    g_settings.hudProfileCurrent = i;
+    Settings copy = g_settings;
+    copy.nexusApiKey.clear();                              // la cle reste privee si le fichier est partage
+    std::swap(copy, g_settings);
     SaveSettingsFile(p.wstring());
+    std::swap(copy, g_settings);
+    g_settings.hudProfileCurrent = name;
     SaveSettings();
-    LOG_INFO("Profil de HUD %d enregistre (%s)", i + 1, g_settings.hudProfileNames[i].c_str());
+    LOG_INFO("HUD sauvegarde : %s", name.c_str());
+    return true;
 }
 
-bool Config::LoadHudProfile(int i) {
-    if (!HudProfileExists(i)) return false;
+bool Config::LoadHud(const std::string& name) {
+    std::error_code ec;
+    const std::filesystem::path p = HudPath(name);
+    if (name.empty() || !std::filesystem::exists(p, ec)) return false;
     const Settings keep = g_settings;
-    LoadSettingsFile(ProfilePath(i).wstring());
+    LoadSettingsFile(p.wstring());
     Settings& s = g_settings;
     // Ce qui ne fait pas partie d'une disposition de HUD
     s.nexusApiKey = keep.nexusApiKey; s.nexusName = keep.nexusName; s.hiveName = keep.hiveName;
     s.nexusBestSurvival = keep.nexusBestSurvival; s.nexusBestWin = keep.nexusBestWin;
-    for (int k = 0; k < kHudProfiles; ++k) s.hudProfileNames[k] = keep.hudProfileNames[k];
     s.hudProfileKey = keep.hudProfileKey;
     s.menuBlockMode = keep.menuBlockMode; s.menuSort = keep.menuSort; s.menuFilter = keep.menuFilter;
     for (int k = 0; k < 3; ++k) s.accent[k] = keep.accent[k];
@@ -1151,9 +1183,92 @@ bool Config::LoadHudProfile(int i) {
     s.devMenuOnBlur = keep.devMenuOnBlur; s.chatKey = keep.chatKey;
     s.fpsBoost = keep.fpsBoost; s.fpsBoostPriority = keep.fpsBoostPriority;
     s.discordEnabled = keep.discordEnabled;
-    s.hudProfileCurrent = i;
+    s.hudProfileCurrent = name;
     SaveSettings();
-    LOG_INFO("Profil de HUD %d charge (%s)", i + 1, s.hudProfileNames[i].c_str());
+    LOG_INFO("HUD charge : %s", name.c_str());
+    return true;
+}
+
+bool Config::DeleteHud(const std::string& name) {
+    std::error_code ec;
+    const bool ok = !name.empty() && std::filesystem::remove(HudPath(name), ec);
+    if (ok && g_settings.hudProfileCurrent == name) { g_settings.hudProfileCurrent.clear(); SaveSettings(); }
+    return ok;
+}
+
+// ---- Partage : code a copier-coller ---------------------------------------------------
+// "NEXUSHUD1." + base64 du fichier .ini du HUD (sans cle d'API). A l'import, le code redevient
+// un fichier dans le dossier des HUD ; seules les cles connues du client sont lues au chargement.
+namespace {
+    constexpr const char* kHudCodePrefix = "NEXUSHUD1.";
+    const char* kB64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    std::string B64Encode(const std::string& in) {
+        std::string out;
+        size_t i = 0;
+        for (; i + 2 < in.size(); i += 3) {
+            const unsigned v = ((unsigned char)in[i] << 16) | ((unsigned char)in[i + 1] << 8) | (unsigned char)in[i + 2];
+            out += kB64[v >> 18]; out += kB64[(v >> 12) & 63]; out += kB64[(v >> 6) & 63]; out += kB64[v & 63];
+        }
+        if (i + 1 == in.size()) {
+            const unsigned v = (unsigned char)in[i] << 16;
+            out += kB64[v >> 18]; out += kB64[(v >> 12) & 63]; out += "==";
+        } else if (i + 2 == in.size()) {
+            const unsigned v = ((unsigned char)in[i] << 16) | ((unsigned char)in[i + 1] << 8);
+            out += kB64[v >> 18]; out += kB64[(v >> 12) & 63]; out += kB64[(v >> 6) & 63]; out += '=';
+        }
+        return out;
+    }
+
+    bool B64Decode(const std::string& in, std::string& out) {
+        unsigned v = 0; int bits = 0;
+        for (char c : in) {
+            if (c == '=' ) break;
+            if (c == ' ' || c == '\r' || c == '\n' || c == '\t') continue;
+            const char* p = std::strchr(kB64, c);
+            if (!p || !c) return false;
+            v = (v << 6) | (unsigned)(p - kB64); bits += 6;
+            if (bits >= 8) { bits -= 8; out += static_cast<char>((v >> bits) & 0xFF); }
+        }
+        return true;
+    }
+}
+
+std::string Config::HudShareCode(const std::string& name) {
+    std::ifstream in(HudPath(name), std::ios::binary);
+    if (!in) return {};
+    std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (data.empty()) return {};
+    return std::string(kHudCodePrefix) + B64Encode(data);
+}
+
+bool Config::ImportHudCode(const std::string& code, const std::string& raw) {
+    const std::string name = CleanHudName(raw);
+    if (name.empty()) return false;
+    std::string c = code;
+    while (!c.empty() && std::isspace((unsigned char)c.front())) c.erase(c.begin());
+    while (!c.empty() && std::isspace((unsigned char)c.back())) c.pop_back();
+    if (c.rfind(kHudCodePrefix, 0) != 0 || c.size() > 400000) return false;
+    std::string data;
+    if (!B64Decode(c.substr(std::strlen(kHudCodePrefix)), data)) return false;
+    // Doit ressembler a un .ini de Nexus (sections [..] et lignes cle=valeur), sans octet nul
+    if (data.find('[') == std::string::npos || data.find('=') == std::string::npos ||
+        data.find('\0') != std::string::npos) return false;
+    std::ofstream out(HudPath(name), std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+    out << data;
+    LOG_INFO("HUD importe : %s", name.c_str());
+    return true;
+}
+
+bool Config::RenameHud(const std::string& from, const std::string& raw) {
+    const std::string to = CleanHudName(raw);
+    if (from.empty() || to.empty() || to == from) return false;
+    std::error_code ec;
+    if (std::filesystem::exists(HudPath(to), ec)) return false;   // n'ecrase pas un autre HUD
+    std::filesystem::rename(HudPath(from), HudPath(to), ec);
+    if (ec) return false;
+    if (g_settings.hudProfileCurrent == from) { g_settings.hudProfileCurrent = to; SaveSettings(); }
     return true;
 }
 

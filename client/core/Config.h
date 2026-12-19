@@ -571,10 +571,9 @@ struct Settings {
     int   lagAlertMs = 150;
     bool  lagAlertRecovered = true;      // prevenir aussi quand la connexion redevient normale
 
-    // Profils de HUD : instantanes des reglages des modules (%APPDATA%\Nexus\profiles\N.ini)
-    std::string hudProfileNames[3] = { "PvP", "Battle Royale", "Vid\xC3\xA9o" };
-    int   hudProfileKey = 0;             // touche pour passer au profil suivant (0 = aucune)
-    int   hudProfileCurrent = -1;        // dernier profil charge (-1 = aucun)
+    // HUD sauvegardes : instantanes des reglages des modules (%APPDATA%\Nexus\huds\<nom>.ini)
+    int   hudProfileKey = 0;             // touche pour passer au HUD sauvegarde suivant (0 = aucune)
+    std::string hudProfileCurrent;       // nom du dernier HUD charge ou enregistre ("" = aucun)
 
     // Capture d'ecran automatique a la mort
     bool  deathShotEnabled = false;
@@ -601,11 +600,17 @@ namespace Config {
     void SaveSettings();
     void ResetSettings();   // remet tous les reglages par defaut
 
-    // Profils de HUD : 3 emplacements (%APPDATA%\\Nexus\\profiles\\hud_N.ini)
-    constexpr int kHudProfiles = 3;
-    bool HudProfileExists(int i);
-    void SaveHudProfile(int i);       // instantane des reglages actuels
-    bool LoadHudProfile(int i);       // applique (garde comptes, records, apparence du menu)
+    // HUD sauvegardes, autant qu'on veut, par nom (%APPDATA%\\Nexus\\huds\\<nom>.ini). Noms en UTF-8.
+    std::vector<std::string> HudSaves();                 // noms, ordre alphabetique
+    bool SaveHud(const std::string& name);               // instantane des reglages actuels (ecrase)
+    bool LoadHud(const std::string& name);               // applique (garde comptes, records, apparence du menu)
+    bool DeleteHud(const std::string& name);
+    bool RenameHud(const std::string& from, const std::string& to);
+    std::string CleanHudName(const std::string& name);   // nom utilisable comme fichier ("" si invalide)
+    std::filesystem::path HudFolder();
+    // Partage : un code "NEXUSHUD1...." a copier-coller (sans la cle d'API), ou le fichier .ini du dossier
+    std::string HudShareCode(const std::string& name);                      // "" si introuvable
+    bool ImportHudCode(const std::string& code, const std::string& name);  // enregistre le HUD recu sous ce nom
 
     Offsets& GetOffsets();
     Settings& GetSettings();

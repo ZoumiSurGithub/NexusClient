@@ -1397,35 +1397,122 @@ namespace {
         ImGui::PopTextWrapPos();
     }
 
-    const char* DescHudProfiles() { return "Change toute la disposition du HUD d'un coup : PvP, Battle Royale, vidéo..."; }
+    const char* DescHudProfiles() { return "Sauvegarde ton HUD sous un nom, recharge-le d'un coup et partage-le avec un code."; }
     void BodyHudProfiles(Settings& s) {
+        static std::string newName, importCode, importName, renameFrom, renameTo, status;
+        static bool statusBad = false;
+        static unsigned long long statusTick = 0;
+        auto say = [&](const std::string& t, bool bad) { status = t; statusBad = bad; statusTick = GetTickCount64(); };
+
+        // --- Sauvegarder le HUD actuel
+        ImGui::TextUnformatted("Sauvegarder le HUD actuel");
+        {
+            const float bw = ImGui::CalcTextSize("Sauvegarder").x + ImGui::GetStyle().FramePadding.x * 2.f;
+            ImGui::SetNextItemWidth(-(bw + ImGui::GetStyle().ItemSpacing.x));
+            const bool enter = ImGui::InputTextWithHint("##hudnew", "Nom (ex. PvP, Battle Royale, Vidéo)", &newName,
+                                                        ImGuiInputTextFlags_EnterReturnsTrue);
+            ImGui::SameLine();
+            if (ImGui::Button("Sauvegarder") || enter) {
+                const std::string n = Config::CleanHudName(newName);
+                if (n.empty()) say("Donne un nom à ton HUD.", true);
+                else if (Config::SaveHud(n)) { say("HUD « " + n + " » sauvegardé.", false); newName.clear(); }
+                else say("Impossible d'enregistrer ce HUD.", true);
+            }
+        }
         ImGui::PushTextWrapPos(0.f);
-        ImGui::TextDisabled("« Enregistrer » garde les modules activés, leurs positions et leurs réglages. "
-                            "« Charger » les remet d'un coup (tes comptes, records et couleurs du menu ne changent pas).");
+        ImGui::TextDisabled("Garde les modules activés, leurs positions et leurs réglages. Un nom déjà pris est remplacé.");
         ImGui::PopTextWrapPos();
-        ImGui::Dummy({ 0.f, 4.f });
-        for (int i = 0; i < Config::kHudProfiles; ++i) {
-            ImGui::PushID(i);
-            const bool exists = Config::HudProfileExists(i);
-            const bool current = s.hudProfileCurrent == i;
-            const float bw = ImGui::CalcTextSize("Enregistrer").x + ImGui::GetStyle().FramePadding.x * 2.f;
-            const float lw = ImGui::CalcTextSize("Charger").x + ImGui::GetStyle().FramePadding.x * 2.f;
-            ImGui::SetNextItemWidth(-(bw + lw + ImGui::GetStyle().ItemSpacing.x * 2.f + 18.f));
-            if (ImGui::InputText("##pname", &s.hudProfileNames[i]) && s.hudProfileNames[i].size() > 24)
-                s.hudProfileNames[i].resize(24);
+
+        // --- Mes HUD
+        ImGui::Dummy({ 0.f, 4.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 2.f });
+        const std::vector<std::string> saves = Config::HudSaves();
+        ImGui::Text("Mes HUD (%d)", (int)saves.size());
+        if (saves.empty()) ImGui::TextDisabled("Aucun HUD sauvegardé pour l'instant.");
+        for (const std::string& n : saves) {
+            ImGui::PushID(n.c_str());
+            const bool current = s.hudProfileCurrent == n;
+            ImGui::TextColored(current ? Ui::AccentColor() : ImVec4(1.f, 1.f, 1.f, 0.25f), "\xE2\x97\x8F");   // pastille : HUD actif
             ImGui::SameLine();
-            ImGui::TextColored(current ? Ui::AccentColor() : ImVec4(0, 0, 0, 0), "\xE2\x97\x8F");   // pastille : profil actif
-            ImGui::SameLine();
-            ImGui::BeginDisabled(!exists);
-            if (ImGui::Button("Charger")) Config::LoadHudProfile(i);
-            ImGui::EndDisabled();
-            ImGui::SameLine();
-            if (ImGui::Button("Enregistrer")) Config::SaveHudProfile(i);
+            if (renameFrom == n) {
+                ImGui::SetNextItemWidth(150.f);
+                const bool enter = ImGui::InputText("##ren", &renameTo, ImGuiInputTextFlags_EnterReturnsTrue);
+                ImGui::SameLine();
+                if (ImGui::SmallButton("OK") || enter) {
+                    if (Config::RenameHud(n, renameTo)) say("HUD renommé.", false);
+                    else say("Nom invalide ou déjà pris.", true);
+                    renameFrom.clear();
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Annuler")) renameFrom.clear();
+            } else {
+                ImGui::TextUnformatted(n.c_str());
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Charger")) {
+                    if (Config::LoadHud(n)) say("HUD « " + n + " » chargé.", false); else say("Ce HUD est introuvable.", true);
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Remplacer")) { Config::SaveHud(n); say("HUD « " + n + " » mis à jour avec ton HUD actuel.", false); }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Partager")) {
+                    const std::string code = Config::HudShareCode(n);
+                    if (code.empty()) say("Ce HUD est introuvable.", true);
+                    else { ImGui::SetClipboardText(code.c_str()); say("Code de « " + n + " » copié : colle-le à un ami (Discord...).", false); }
+                }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Renommer")) { renameFrom = n; renameTo = n; }
+                ImGui::SameLine();
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, 0.45f, 0.45f, 1.f));
+                if (ImGui::SmallButton("Supprimer")) {
+                    if (ImGui::GetIO().KeyShift) { Config::DeleteHud(n); say("HUD « " + n + " » supprimé.", false); }
+                    else say("Maintiens Maj et clique sur Supprimer pour confirmer.", true);
+                }
+                ImGui::PopStyleColor();
+            }
             ImGui::PopID();
         }
-        ImGui::Dummy({ 0.f, 4.f });
-        RowLabel("Profil suivant");  KeyBindButton("hudprofkey", &s.hudProfileKey);
-        ImGui::TextDisabled("La touche passe au profil enregistré suivant, en jeu.");
+
+        // --- Importer le HUD d'un ami
+        ImGui::Dummy({ 0.f, 4.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 2.f });
+        ImGui::TextUnformatted("Importer le HUD d'un ami");
+        {
+            const float bw = ImGui::CalcTextSize("Coller").x + ImGui::GetStyle().FramePadding.x * 2.f;
+            ImGui::SetNextItemWidth(-(bw + ImGui::GetStyle().ItemSpacing.x));
+            ImGui::InputTextWithHint("##hudcode", "Code NEXUSHUD1...", &importCode);
+            ImGui::SameLine();
+            if (ImGui::Button("Coller##hudcode")) {
+                const char* clip = ImGui::GetClipboardText();
+                importCode = clip ? clip : "";
+            }
+            const float iw = ImGui::CalcTextSize("Importer").x + ImGui::GetStyle().FramePadding.x * 2.f;
+            ImGui::SetNextItemWidth(-(iw + ImGui::GetStyle().ItemSpacing.x));
+            ImGui::InputTextWithHint("##hudimpname", "Nom à lui donner", &importName);
+            ImGui::SameLine();
+            if (ImGui::Button("Importer")) {
+                const std::string n = Config::CleanHudName(importName.empty() ? std::string("HUD importé") : importName);
+                if (importCode.empty()) say("Colle d'abord le code reçu.", true);
+                else if (Config::ImportHudCode(importCode, n)) {
+                    say("HUD « " + n + " » importé : clique sur Charger pour l'utiliser.", false);
+                    importCode.clear(); importName.clear();
+                } else say("Ce code n'est pas un HUD Nexus valide.", true);
+            }
+        }
+        if (ImGui::SmallButton("Ouvrir le dossier des HUD"))
+            ShellExecuteW(nullptr, L"open", Config::HudFolder().wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextDisabled("Le code et les fichiers .ini du dossier se partagent tels quels. Ta clé d'API n'y est jamais, "
+                            "et charger un HUD ne change pas tes comptes, tes records ni les couleurs du menu.");
+        ImGui::PopTextWrapPos();
+
+        ImGui::Dummy({ 0.f, 4.f }); ImGui::Separator(); ImGui::Dummy({ 0.f, 2.f });
+        RowLabel("HUD suivant (touche)");  KeyBindButton("hudprofkey", &s.hudProfileKey);
+        ImGui::TextDisabled("En jeu, passe au HUD sauvegardé suivant.");
+
+        if (!status.empty() && GetTickCount64() - statusTick < 6000) {
+            ImGui::Dummy({ 0.f, 2.f });
+            ImGui::PushTextWrapPos(0.f);
+            ImGui::TextColored(statusBad ? ImVec4(1.f, 0.6f, 0.3f, 1.f) : ImVec4(0.45f, 0.9f, 0.5f, 1.f), "%s", status.c_str());
+            ImGui::PopTextWrapPos();
+        }
     }
 
     const char* DescPause()     { return "Notification qui te rappelle de faire une pause."; }
@@ -2150,7 +2237,7 @@ namespace {
         { "deathshot",2, "Capture à la mort",       DescDeathShot,  [](Settings& s) { return &s.deathShotEnabled; },  nullptr,                       0, false, IcCamera,   nullptr },
         { "cleanshot",2, "Capture propre",          DescCleanShot,  [](Settings& s) { return &s.cleanShotEnabled; },  nullptr,                       0, false, IcCamera,   BodyCleanShot },
         { "lagalert", 2, "Alerte de lag",           DescLagAlert,   [](Settings& s) { return &s.lagAlertEnabled; },   nullptr,                       0, false, IcGlobe,    BodyLagAlert },
-        { "hudprof",  0, "Profils de HUD",          DescHudProfiles,nullptr,                                          nullptr,                       0, false, IcHud,      BodyHudProfiles },
+        { "hudprof",  0, "Sauvegardes de HUD",        DescHudProfiles,nullptr,                                          nullptr,                       0, false, IcHud,      BodyHudProfiles },
     };
     constexpr int kModuleCount = IM_ARRAYSIZE(kModules);
 
@@ -2328,17 +2415,18 @@ namespace {
         const bool edge = down && !was;
         was = down;
         if (!edge) return;
-        for (int k = 1; k <= Config::kHudProfiles; ++k) {
-            const int i = ((s.hudProfileCurrent < 0 ? -1 : s.hudProfileCurrent) + k) % Config::kHudProfiles;
-            if (!Config::HudProfileExists(i)) continue;
-            if (Config::LoadHudProfile(i)) {
-                char buf[96];
-                snprintf(buf, sizeof(buf), "Profil de HUD : %s", Config::GetSettings().hudProfileNames[i].c_str());
-                Hud::Toast(buf, false);
+        const std::vector<std::string> saves = Config::HudSaves();
+        if (!saves.empty()) {
+            size_t next = 0;
+            for (size_t k = 0; k < saves.size(); ++k)
+                if (saves[k] == s.hudProfileCurrent) { next = (k + 1) % saves.size(); break; }
+            if (Config::LoadHud(saves[next])) {
+                const std::string t = "HUD : " + saves[next];
+                Hud::Toast(t.c_str(), false);
             }
             return;
         }
-        Hud::Toast("Aucun profil de HUD enregistr\xC3\xA9 (menu > Profils de HUD)", true);
+        Hud::Toast("Aucun HUD sauvegard\xC3\xA9 (menu > Sauvegardes de HUD)", true);
     }
 }
 
@@ -2413,7 +2501,7 @@ void Ui::Render() {
     Hud::RenderNexusTimer(open);
     Hud::RenderNexusRecap(open);
     Hud::RenderNexusGames(open);
-    PollHudProfileKey(open);       // touche "profil de HUD suivant"
+    PollHudProfileKey(open);       // touche "HUD sauvegarde suivant"
     Hud::RenderCrosshair(open);
     Hud::RenderItemCounter(open);
     Hud::RenderSessionStats(open);
