@@ -948,16 +948,16 @@ namespace {
     // plus de cases qui depassent de l'anneau, plus de trous noirs entre terrain et bordure.
     constexpr int kMmCircleSeg = 54;
 
-    // Dessine la case [x0,x1]x[y0,y1] decoupee au disque (centre c, rayon r).
-    // Cases entierement dedans : simple rectangle ; sur le bord : Sutherland-Hodgman sur les
-    // cotes du polygone (seulement pour les cases du bord, ~1 % de la carte).
-    void MmCellInCircle(ImDrawList* dl, const ImVec2& c, float r, float x0, float y0, float x1, float y1, ImU32 col) {
-        const float cx = (x0 + x1) * 0.5f - c.x, cy = (y0 + y1) * 0.5f - c.y;
-        const float hw = (x1 - x0) * 0.5f, hh = (y1 - y0) * 0.5f;
-        const float d = sqrtf(cx * cx + cy * cy), diag = sqrtf(hw * hw + hh * hh);
+    // Dessine une case (quadrilatere convexe q[0..3], deja tourne avec la carte) decoupee au
+    // disque (centre c, rayon r). Cases entierement dedans : dessinees telles quelles ; sur le
+    // bord : Sutherland-Hodgman sur les cotes du polygone (seulement ~1 % des cases).
+    void MmCellInCircle(ImDrawList* dl, const ImVec2& c, float r, const ImVec2 q[4], ImU32 col) {
+        const float cx = (q[0].x + q[2].x) * 0.5f - c.x, cy = (q[0].y + q[2].y) * 0.5f - c.y;
+        const float hx = (q[2].x - q[0].x) * 0.5f, hy = (q[2].y - q[0].y) * 0.5f;
+        const float d = sqrtf(cx * cx + cy * cy), diag = sqrtf(hx * hx + hy * hy);
         // Apotheme du polygone (distance du centre au milieu d'un cote) : dedans si d+diag <= apo.
         static const float kApo = cosf(3.14159265f / kMmCircleSeg);
-        if (d + diag <= r * kApo) { dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), col); return; }
+        if (d + diag <= r * kApo) { dl->AddConvexPolyFilled(q, 4, col); return; }
         if (d - diag >= r) return;                                   // entierement dehors
         static ImVec2 dir[kMmCircleSeg];                             // sommets du polygone unite
         static bool init = false;
@@ -971,7 +971,7 @@ namespace {
         ImVec2 bufA[kMmCircleSeg + 8], bufB[kMmCircleSeg + 8];
         ImVec2* in = bufA; ImVec2* out = bufB;
         int n = 4;
-        in[0] = ImVec2(x0, y0); in[1] = ImVec2(x1, y0); in[2] = ImVec2(x1, y1); in[3] = ImVec2(x0, y1);
+        for (int k = 0; k < 4; ++k) in[k] = q[k];
         for (int i = 0; i < kMmCircleSeg && n >= 3; ++i) {
             const ImVec2 a(c.x + dir[i].x * r, c.y + dir[i].y * r);
             const ImVec2& dn = dir[(i + 1) % kMmCircleSeg];
@@ -980,18 +980,17 @@ namespace {
             const float nx = -(b.y - a.y), ny = b.x - a.x;
             const float sgn = ((c.x - a.x) * nx + (c.y - a.y) * ny) >= 0.f ? 1.f : -1.f;
             auto side = [&](const ImVec2& p) { return ((p.x - a.x) * nx + (p.y - a.y) * ny) * sgn; };
-            // Arete entierement hors de la case : rien a couper.
-            bool allIn = true;
+            bool allIn = true;                                       // cote qui ne coupe pas la case
             for (int k = 0; k < n; ++k) if (side(in[k]) < 0.f) { allIn = false; break; }
             if (allIn) continue;
             int m = 0;
             for (int k = 0; k < n; ++k) {
-                const ImVec2& p = in[k]; const ImVec2& q = in[(k + 1) % n];
-                const float sp = side(p), sq = side(q);
+                const ImVec2& p = in[k]; const ImVec2& qq = in[(k + 1) % n];
+                const float sp = side(p), sq = side(qq);
                 if (sp >= 0.f) out[m++] = p;
                 if ((sp >= 0.f) != (sq >= 0.f)) {
                     const float t = sp / (sp - sq);
-                    out[m++] = ImVec2(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t);
+                    out[m++] = ImVec2(p.x + (qq.x - p.x) * t, p.y + (qq.y - p.y) * t);
                 }
                 if (m >= kMmCircleSeg + 6) break;
             }
@@ -1090,9 +1089,23 @@ void Hud::RenderMinimap(bool edit) {
         if (circle) return ddx * ddx + ddy * ddy <= cullR * cullR;
         return fabsf(ddx) <= radius + cellHalf && fabsf(ddy) <= radius + cellHalf;
     };
+    // Une case = le VRAI carre du bloc, tourne avec la carte (avant : carre droit agrandi de
+    // 44 % qui ne tournait pas -> blocs qui se chevauchent, bords en escalier, routes en dents
+    // de scie quand la carte n'est pas alignee nord/sud). Axes du bloc a l'ecran :
+    float uxx, uxy, uzx, uzy; toMap(1.f, 0.f, uxx, uxy); toMap(0.f, 1.f, uzx, uzy);
+    {   // demi-cotes + ~0.4 px pour qu'aucune fente ne reste entre deux cases voisines
+        const float h = 0.5f * blockPx + 0.4f, k = h / (std::max)(1e-3f, sqrtf(uxx * uxx + uxy * uxy));
+        uxx *= k; uxy *= k; uzx *= k; uzy *= k;
+    }
     auto drawCell = [&](float px, float py, ImU32 col) {
-        if (circle) MmCellInCircle(dl, c, radius, px - cellHalf, py - cellHalf, px + cellHalf, py + cellHalf, col);
-        else        dl->AddRectFilled(ImVec2(px - cellHalf, py - cellHalf), ImVec2(px + cellHalf, py + cellHalf), col);
+        const ImVec2 q[4] = { ImVec2(px - uxx - uzx, py - uxy - uzy), ImVec2(px + uxx - uzx, py + uxy - uzy),
+                              ImVec2(px + uxx + uzx, py + uxy + uzy), ImVec2(px - uxx + uzx, py - uxy + uzy) };
+        // Sans anti-crenelage : sinon chaque case a un liseré transparent -> grille de fines lignes.
+        const ImDrawListFlags fl = dl->Flags;
+        dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;
+        if (circle) MmCellInCircle(dl, c, radius, q, col);
+        else        dl->AddConvexPolyFilled(q, 4, col);
+        dl->Flags = fl;
     };
 
     dl->PushClipRect(ImVec2(p0.x, p0.y), ImVec2(mapP1.x, mapP1.y), true);
