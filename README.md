@@ -2,7 +2,7 @@
 
 <img src="docs/images/hero.png" alt="Nexus, client Minecraft Bedrock" width="800">
 
-**[Télécharger la dernière version](https://github.com/ZoumiSurGithub/NexusClient/releases/latest)** · [Discord](https://discord.gg/9Z5tJ7vBaf) · [Nexus Network](https://nexusmcbe.net)
+**[Télécharger la dernière version](https://github.com/ZoumiSurGithub/NexusClient/releases/latest)** · [Discord](https://discord.gg/9Z5tJ7vBaf) · [Nexus Network](https://nexusmcbe.net) · [Discord Nexus Network](https://discord.gg/nexusmcbe)
 
 </div>
 
