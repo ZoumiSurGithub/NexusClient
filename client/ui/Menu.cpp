@@ -1851,6 +1851,7 @@ namespace {
             RowToggle("Afficher les joueurs connectés", &s.discordShowPlayers);
             RowToggle("Afficher le ping (ms)", &s.discordShowPing);
             RowToggle("Message du serveur au survol de l'image", &s.discordShowMotd);
+            RowToggle("Boutons « Discord Nexus Client » et « Nexus Network »", &s.discordButtons);
             ImGui::TextDisabled("Joueurs connectés et ping s'affichent au survol de l'image.");
 
             ImGui::Dummy({ 0.f, 2.f });
@@ -1869,11 +1870,13 @@ namespace {
             DiscordRPC::Preview(details, state, hover);
             ImGui::Dummy({ 0.f, 2.f });
             const ImVec2 p = ImGui::GetCursorScreenPos();
-            const float w = ImGui::GetContentRegionAvail().x, h = 92.f;
+            const float lhBtn = ImGui::GetTextLineHeight();
+            const float btnH = lhBtn + 12.f, btnZone = s.discordButtons ? DiscordRPC::kButtonCount * (btnH + 6.f) + 4.f : 0.f;
+            const float w = ImGui::GetContentRegionAvail().x, h = 92.f + btnZone;
             ImDrawList* dl = ImGui::GetWindowDrawList();
             dl->AddRectFilled(p, p + ImVec2(w, h), IM_COL32(30, 31, 34, 255), 8.f);   // fond Discord
             // Image : logo Nexus tel qu'il apparait sur Discord (carre arrondi + hexagone)
-            const ImVec2 c = p + ImVec2(46.f, h * 0.5f);
+            const ImVec2 c = p + ImVec2(46.f, 46.f);
             dl->AddRectFilled(c - ImVec2(36.f, 36.f), c + ImVec2(36.f, 36.f), IM_COL32(20, 19, 30, 255), 14.f);
             DrawNexusMark(dl, c, 30.f);
 
@@ -1881,6 +1884,18 @@ namespace {
             dl->AddText({ tx, p.y + 12.f }, IM_COL32(242, 243, 245, 255), "Nexus");
             dl->AddText({ tx, p.y + 14.f + lh }, IM_COL32(219, 222, 225, 255), details.empty() ? "..." : details.c_str());
             if (!state.empty()) dl->AddText({ tx, p.y + 16.f + 2 * lh }, IM_COL32(181, 186, 193, 255), state.c_str());
+            // Boutons, empiles comme sur le profil Discord (visibles seulement par tes amis)
+            if (s.discordButtons) {
+                const DiscordRPC::Button* b = DiscordRPC::Buttons();
+                float by = p.y + 92.f;
+                for (int i = 0; i < DiscordRPC::kButtonCount; ++i, by += btnH + 6.f) {
+                    const ImVec2 b0(p.x + 10.f, by), b1(p.x + w - 10.f, by + btnH);
+                    dl->AddRectFilled(b0, b1, IM_COL32(78, 80, 88, 255), 4.f);
+                    const ImVec2 ts = ImGui::CalcTextSize(b[i].label);
+                    dl->AddText({ (b0.x + b1.x - ts.x) * 0.5f, by + (btnH - ts.y) * 0.5f }, IM_COL32(255, 255, 255, 255), b[i].label);
+                    if (ImGui::IsMouseHoveringRect(b0, b1)) ImGui::SetTooltip("%s", b[i].url);
+                }
+            }
             ImGui::Dummy({ w, h });
             // Survol de l'image (comme sur Discord)
             if (ImGui::IsMouseHoveringRect(c - ImVec2(36.f, 36.f), c + ImVec2(36.f, 36.f)) && !hover.empty())
@@ -1891,6 +1906,7 @@ namespace {
         EndCard();
 
         ImGui::TextDisabled("Discord doit être ouvert sur ce PC, avec « Partager mon activité » activé.");
+        if (s.discordButtons) ImGui::TextDisabled("Discord n'affiche les boutons qu'à tes amis, pas sur ton propre profil.");
     }
 
     void PageLogs(Settings&) {

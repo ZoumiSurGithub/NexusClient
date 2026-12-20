@@ -103,9 +103,10 @@ namespace {
         std::string details, state, largeText, partyId, image;
         long long start = 0;
         int partySize = -1, partyMax = -1;
+        bool buttons = false;   // boutons Discord Nexus Client / Nexus Network
         bool operator==(const Activity& o) const {
             return details == o.details && state == o.state && largeText == o.largeText && image == o.image &&
-                   start == o.start && partySize == o.partySize && partyMax == o.partyMax;
+                   start == o.start && partySize == o.partySize && partyMax == o.partyMax && buttons == o.buttons;
         }
     };
 
@@ -182,6 +183,7 @@ namespace {
         // Le chrono repart a chaque changement (menu -> solo -> serveur...)
         if (mode != g_lastMode) { g_lastMode = mode; g_modeStart = static_cast<long long>(_time64(nullptr)); }
         a.start = g_modeStart;
+        a.buttons = s.discordButtons;
         return a;
     }
 
@@ -194,6 +196,17 @@ namespace {
         if (a.partySize > 0)
             j += ",\"party\":{\"id\":\"" + Escape(a.partyId) + "\",\"size\":[" + std::to_string(a.partySize) + "," +
                  std::to_string(a.partyMax) + "]}";
+        // Deux boutons au plus (limite Discord), libelle de 32 caracteres max.
+        // Discord ne les montre qu'aux autres : on ne les voit pas sur son propre profil.
+        if (a.buttons) {
+            const DiscordRPC::Button* b = DiscordRPC::Buttons();
+            j += ",\"buttons\":[";
+            for (int i = 0; i < DiscordRPC::kButtonCount; ++i) {
+                if (i) j += ",";
+                j += "{\"label\":\"" + Escape(b[i].label) + "\",\"url\":\"" + Escape(b[i].url) + "\"}";
+            }
+            j += "]";
+        }
         j += ",\"instance\":false}";
         return j;
     }
@@ -274,6 +287,16 @@ void DiscordRPC::Stop() {
 std::string DiscordRPC::Status() {
     std::lock_guard lock(g_mutex);
     return g_status;
+}
+
+const DiscordRPC::Button* DiscordRPC::Buttons() {
+    static const bool hasNetworkDiscord = Credits::kNetworkDiscordUrl[0] != '\0';
+    static const Button buttons[kButtonCount] = {
+        { "Discord Nexus Client", Credits::kDiscordUrl },
+        { hasNetworkDiscord ? "Discord Nexus Network" : "Nexus Network",
+          hasNetworkDiscord ? Credits::kNetworkDiscordUrl : Credits::kSiteUrl },
+    };
+    return buttons;
 }
 
 void DiscordRPC::Preview(std::string& details, std::string& state, std::string& hover) {

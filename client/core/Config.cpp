@@ -365,6 +365,7 @@ void LoadSettingsFile(const std::wstring& f) {
     s.discordShowPlayers = ReadInt(f_, L"discord", L"show_players", s.discordShowPlayers) != 0;
     s.discordShowPing    = ReadInt(f_, L"discord", L"show_ping", s.discordShowPing) != 0;
     s.discordShowMotd    = ReadInt(f_, L"discord", L"show_motd", s.discordShowMotd) != 0;
+    s.discordButtons     = ReadInt(f_, L"discord", L"buttons", s.discordButtons) != 0;
     s.chatKey        = static_cast<int>(ReadInt(f_, L"chat", L"open_key", s.chatKey));
     s.chatOverlay    = ReadInt(f_, L"chat", L"overlay", s.chatOverlay) != 0;
     s.chatOverlaySide = static_cast<int>(ReadInt(f_, L"chat", L"overlay_side", s.chatOverlaySide));
@@ -780,6 +781,7 @@ void SaveSettingsFile(const std::wstring& f) {
     WriteVal(f_, L"discord", L"show_players", b(s.discordShowPlayers));
     WriteVal(f_, L"discord", L"show_ping", b(s.discordShowPing));
     WriteVal(f_, L"discord", L"show_motd", b(s.discordShowMotd));
+    WriteVal(f_, L"discord", L"buttons", b(s.discordButtons));
     WriteVal(f_, L"chat", L"overlay", b(s.chatOverlay));
     WriteVal(f_, L"chat", L"overlay_side", n(s.chatOverlaySide));
     WriteVal(f_, L"chat", L"overlay_bottom", n(s.chatOverlayBottom));

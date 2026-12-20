@@ -311,6 +311,7 @@ struct Settings {
     bool  discordShowPlayers = true;  // afficher "x/y connectes"
     bool  discordShowPing = true;     // afficher la latence (ms)
     bool  discordShowMotd = true;     // MOTD du serveur au survol de l'image
+    bool  discordButtons = true;      // boutons "Discord Nexus Client" / "Discord Nexus Network"
 
     // Coordonnees (X/Y/Z + direction regardee ; affichage de TA position, comme l'option du jeu)
     bool  coordsEnabled = false;
