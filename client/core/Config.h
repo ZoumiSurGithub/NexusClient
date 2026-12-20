@@ -514,6 +514,7 @@ struct Settings {
     float crosshairColor[4] = { 1.f, 1.f, 1.f, 1.f };
     bool  crosshairAccent = false;       // utiliser la couleur d'accent
     bool  crosshairOutline = true;       // contour noir (lisible sur la neige)
+    bool  crosshairHideVanilla = true;   // masquer le reticule du jeu (pack "Nexus Reticule", au prochain lancement)
 
     // Compteur d'objets (inventaire)
     bool  itemCountEnabled = false;

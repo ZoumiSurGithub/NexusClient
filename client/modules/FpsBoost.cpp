@@ -22,6 +22,10 @@ namespace {
     bool g_syncedValid = false;
     bool g_initialWrite = false;             // ecriture "prochain lancement" a faire apres le chargement
     ULONGLONG g_injectedAt = 0;
+    // Pack "Nexus Reticule" (reticule du jeu masque) : etat au demarrage et dernier etat ecrit.
+    bool g_crossAtLaunch = false;
+    bool g_crossSynced = false;
+    std::atomic<bool> g_crossWriting{ false };
     // Minecraft charge le profil du joueur (et options.txt) pendant ses premieres dizaines de
     // secondes. Remplacer options.txt a ce moment-la lui fait parfois remettre les touches et le
     // mode graphique par defaut (bug MCPE-235907) : on n'y touche pas avant ce delai.
@@ -82,13 +86,14 @@ void FpsBoost::Init() {
     // Prepare options.txt pour le prochain lancement de Minecraft (avec ou sans le launcher),
     // mais seulement une fois le jeu charge (voir kLoadGraceMs) : fait par Tick().
     g_injectedAt = GetTickCount64();
+    g_crossAtLaunch = g_crossSynced = GameOptions::AnyCrosshairPackListed();
     g_initialWrite = c.enabled && g_optionsFiles > 0 && !g_gameApplied;
     g_synced = c; g_syncedValid = true;
 }
 
 void FpsBoost::Shutdown() {
     Apply(false);
-    for (int i = 0; i < 40 && g_writing.load(); ++i) Sleep(50);   // laisse finir une ecriture en cours
+    for (int i = 0; i < 40 && (g_writing.load() || g_crossWriting.load()); ++i) Sleep(50);   // laisse finir une ecriture en cours
 }
 
 void FpsBoost::Tick() {
@@ -101,6 +106,17 @@ void FpsBoost::Tick() {
     if (g_optionsFiles == 0 || !g_syncedValid) return;
     const ULONGLONG now = GetTickCount64();
     if (now - g_injectedAt < kLoadGraceMs) return;          // jeu encore en chargement
+
+    // Reticule Nexus active/coupe : pack qui masque le reticule du jeu pret pour le prochain lancement.
+    const bool crossWanted = s.crosshairEnabled && s.crosshairHideVanilla;
+    if (crossWanted != g_crossSynced && !g_crossWriting.exchange(true)) {
+        g_crossSynced = crossWanted;
+        std::thread([crossWanted] {
+            if (GameOptions::SyncCrosshairAll(crossWanted)) LOG_WARN("Reticule : pack Nexus Reticule non modifiable");
+            else LOG_INFO("Reticule : reticule du jeu %s au prochain lancement", crossWanted ? "masque" : "remis");
+            g_crossWriting.store(false);
+        }).detach();
+    }
     if (g_initialWrite) {
         g_initialWrite = false;
         if (s.fpsBoost.enabled) { WriteAsync(s.fpsBoost); return; }
@@ -117,3 +133,4 @@ bool FpsBoost::PendingRestart() {
     return g_optionsFiles > 0 && (c.enabled != g_gameApplied || (c.enabled && c != g_synced));
 }
 int  FpsBoost::OptionsFiles(){ return g_optionsFiles; }
+bool FpsBoost::CrosshairHiddenAtLaunch() { return g_crossAtLaunch; }

@@ -1078,6 +1078,9 @@ static void DoLaunch(const LaunchRequest& req, Log& log) {
         if (r.failed) log.Warn(L"Boost FPS : impossible de modifier les réglages de Minecraft.");
         else if (r.changed && boost.enabled) log.Good(L"Boost FPS appliqué aux réglages de Minecraft.");
         else if (r.changed) log.Info(L"Boost FPS retiré : réglages d'origine de Minecraft remis.");
+        // Réticule Nexus : le pack qui masque le réticule du jeu n'est lu qu'au démarrage.
+        if (GameOptions::SyncCrosshairAll(GameOptions::LoadHideCrosshair()))
+            log.Warn(L"Réticule : impossible de masquer le réticule de Minecraft.");
     } else if (GameOptions::LoadChoices().enabled && !GameOptions::AnyApplied()) {
         log.Warn(L"Boost FPS : Minecraft est déjà ouvert, relance-le pour l'appliquer.");
     }

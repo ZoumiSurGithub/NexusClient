@@ -588,9 +588,16 @@ void Hud::RenderCrosshair(bool edit) {
     if (!edit && (!Game::LocalPlayer() || !ChatOverlay::GameHasMouse())) return;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     const ImVec2 disp = ImGui::GetIO().DisplaySize;
-    const ImVec2 c(std::floor(disp.x * 0.5f) + 0.5f, std::floor(disp.y * 0.5f) + 0.5f);
     const float k = HudKit::ResFactor();
-    const float len = s.crosshairSize * k, th = (std::max)(1.f, s.crosshairThickness * k), gap = s.crosshairGap * k;
+    // Tout est cale sur des pixels entiers : epaisseur, longueur et ecart arrondis, branches
+    // symetriques autour du centre de l'ecran (sinon bords flous et croix decentree d'un pixel).
+    const float th  = (std::max)(1.f, std::round(s.crosshairThickness * k));
+    const float len = (std::max)(1.f, std::round(s.crosshairSize * k));
+    const float gap = std::round(s.crosshairGap * k);
+    const float ol  = (std::max)(1.f, std::round(k));          // epaisseur du contour
+    // Centre : ligne de pixels du milieu si l'epaisseur est impaire, frontiere entre deux sinon.
+    const float odd = std::fmod(th, 2.f) == 1.f ? 0.5f : 0.f;
+    const ImVec2 c(std::floor(disp.x * 0.5f) + odd, std::floor(disp.y * 0.5f) + odd);
     const ImVec4 col4 = s.crosshairAccent ? Ui::AccentColor(s.crosshairColor[3])
                                           : ImVec4(s.crosshairColor[0], s.crosshairColor[1], s.crosshairColor[2], s.crosshairColor[3]);
     const ImU32 col = ImGui::ColorConvertFloat4ToU32(col4);
@@ -600,30 +607,38 @@ void Hud::RenderCrosshair(bool edit) {
     const bool dot = st == 1 || st == 3 || st == 5;
     const bool circle = st == 2 || st == 5;
     const bool square = st == 6;
-    auto bar = [&](ImVec2 a, ImVec2 b) {
-        if (s.crosshairOutline) dl->AddRectFilled(ImVec2(a.x - 1.f, a.y - 1.f), ImVec2(b.x + 1.f, b.y + 1.f), out);
-        dl->AddRectFilled(a, b, col);
-    };
     const float h = th * 0.5f;
-    if (cross) {
-        bar(ImVec2(c.x - gap - len, c.y - h), ImVec2(c.x - gap, c.y + h));
-        bar(ImVec2(c.x + gap, c.y - h), ImVec2(c.x + gap + len, c.y + h));
-        if (st != 4) bar(ImVec2(c.x - h, c.y - gap - len), ImVec2(c.x + h, c.y - gap));
-        bar(ImVec2(c.x - h, c.y + gap), ImVec2(c.x + h, c.y + gap + len));
-    }
-    if (square) {
-        const ImVec2 a(c.x - len, c.y - len), b(c.x + len, c.y + len);
-        if (s.crosshairOutline) dl->AddRect(a, b, out, 0.f, 0, th + 2.f);
-        dl->AddRect(a, b, col, 0.f, 0, th);
-    }
-    if (dot) {
-        const float r = (std::max)(1.f, th);
-        if (s.crosshairOutline) dl->AddCircleFilled(c, r + 1.f, out, 16);
-        dl->AddCircleFilled(c, r, col, 16);
-    }
-    if (circle) {
-        if (s.crosshairOutline) dl->AddCircle(c, len, out, 32, th + 2.f);
-        dl->AddCircle(c, len, col, 32, th);
+    // Deux passes : tous les contours d'abord, puis toutes les couleurs. Sinon le contour du point
+    // central (ou d'une branche) mord sur les branches voisines et fait des encoches noires.
+    for (int pass = 0; pass < 2; ++pass) {
+        const bool outline = pass == 0;
+        if (outline && !s.crosshairOutline) continue;
+        const ImU32 cc = outline ? out : col;
+        const float g = outline ? ol : 0.f;
+        auto bar = [&](float x0, float y0, float x1, float y1) {
+            dl->AddRectFilled(ImVec2(x0 - g, y0 - g), ImVec2(x1 + g, y1 + g), cc);
+        };
+        if (cross) {
+            // floor a gauche / en haut, ceil a droite / en bas : bords sur des pixels entiers et
+            // branches symetriques meme quand le centre tombe au milieu d'un pixel.
+            auto lo = [](float v) { return std::floor(v); };
+            auto hi = [](float v) { return std::ceil(v); };
+            bar(lo(c.x - gap - len), c.y - h, lo(c.x - gap), c.y + h);
+            bar(hi(c.x + gap), c.y - h, hi(c.x + gap + len), c.y + h);
+            if (st != 4) bar(c.x - h, lo(c.y - gap - len), c.x + h, lo(c.y - gap));
+            bar(c.x - h, hi(c.y + gap), c.x + h, hi(c.y + gap + len));
+        }
+        if (square) {
+            const ImVec2 a(c.x - len, c.y - len), b(c.x + len, c.y + len);
+            dl->AddRect(a, b, cc, 0.f, 0, th + 2.f * g);
+        }
+        if (dot) {
+            // Point carre pour les petites tailles (un cercle de 2-3 px est une tache baveuse).
+            const float r = (std::max)(1.f, h);
+            if (r <= 2.f) bar(c.x - r, c.y - r, c.x + r, c.y + r);
+            else          dl->AddCircleFilled(c, r + g, cc, 24);
+        }
+        if (circle) dl->AddCircle(c, len, cc, 48, th + 2.f * g);
     }
 }
 
