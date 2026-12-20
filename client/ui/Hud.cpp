@@ -167,6 +167,46 @@ namespace {
         ImGui::Dummy({ size, size });
     }
 
+    // Facon Minecraft, par-dessus l'icone (comme dans l'inventaire du jeu) : barre de durabilite
+    // en bas de la case (13x2 pixels de sprite, fond noir + remplissage colore) des que l'objet
+    // est abime, et quantite en bas a droite (blanc avec ombre). p = coin haut-gauche de l'icone.
+    void DrawMcOverlay(ImVec2 p, float iconPx, bool bar, float ratio, ImVec4 color, const char* count) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float u = iconPx / 16.f;   // un pixel du sprite
+        const float a = ImGui::GetStyle().Alpha;
+        if (bar) {
+            const float x0 = floorf(p.x + 2.f * u + 0.5f), x1 = floorf(p.x + 15.f * u + 0.5f);
+            const float y0 = floorf(p.y + 13.f * u + 0.5f), ym = floorf(p.y + 14.f * u + 0.5f), y1 = floorf(p.y + 15.f * u + 0.5f);
+            dl->AddRectFilled({ x0, y0 }, { x1, y1 }, IM_COL32(0, 0, 0, (int)(255 * a)));
+            const float w = floorf((x1 - x0) * std::clamp(ratio, 0.f, 1.f) + 0.5f);
+            if (w >= 1.f) {
+                ImVec4 c = color; c.w *= a;
+                dl->AddRectFilled({ x0, y0 }, { x0 + w, ym }, ImGui::ColorConvertFloat4ToU32(c));
+            }
+        }
+        if (count && count[0]) {
+            const ImVec2 ts = ImGui::CalcTextSize(count);
+            const ImVec2 tp = { floorf(p.x + iconPx - ts.x + 1.f * u), floorf(p.y + iconPx - ts.y + 1.f * u) };
+            const float o = (std::max)(1.f, floorf(u * 0.8f));
+            dl->AddText({ tp.x + o, tp.y + o }, IM_COL32(62, 62, 62, (int)(255 * a)), count);   // ombre facon MC
+            dl->AddText(tp, IM_COL32(255, 255, 255, (int)(255 * a)), count);
+        }
+    }
+
+    // Texte a contour colore (valeur de durabilite sous / a cote de l'icone), avance le curseur.
+    void OutlinedColorText(const char* txt, ImVec4 col) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float o = (std::max)(1.f, ImGui::GetFontSize() * 0.07f);
+        const float a = ImGui::GetStyle().Alpha;
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy)
+                if (dx || dy) dl->AddText({ p.x + dx * o, p.y + dy * o }, IM_COL32(0, 0, 0, (int)(200 * a)), txt);
+        col.w *= a;
+        dl->AddText(p, ImGui::ColorConvertFloat4ToU32(col), txt);
+        ImGui::Dummy(ImGui::CalcTextSize(txt));
+    }
+
     // Durabilite compacte : une pilule arrondie, remplissage anime, valeur integree.
     // ratio = remplissage (deja lisse) ; pulse 0..1 pour l'effet "bas" ; value optionnel.
     void DrawDuraPill(float ratio, ImVec4 color, float width, float height,
@@ -518,8 +558,10 @@ void Hud::RenderArmor(bool edit) {
 
         // Objet en main : on affiche TOUJOURS le compte (total du meme item dans l'inventaire),
         // meme s'il n'y en a qu'un. Pour l'armure, le compte ne s'affiche que s'il depasse 1.
+        // Exception : un objet a durabilite (epee, outil) n'est jamais empile -> "x1" n'apprend
+        // rien et encombre, on ne l'affiche qu'au-dela de 1.
         const bool held = (i == Game::Held);
-        const bool showCount = it.count > 1 || (held && it.count >= 1);
+        const bool showCount = it.count > 1 || (held && it.count >= 1 && it.maxDamage <= 0);
         char value[48];       // texte de la pilule (durabilite) OU compteur seul si pas de dura
         char countStr[16];    // compteur affiche A COTE de la pilule quand il y a une durabilite
         countStr[0] = '\0';
@@ -555,7 +597,40 @@ void Hud::RenderArmor(bool edit) {
         };
 
         const float x0 = ImGui::GetCursorPosX();
-        if (s.layout == 1) {                     // horizontal : une colonne par piece (elements centres)
+        if (canIcon || previewIcon) {
+            // Mode icone, facon Minecraft : barre de durabilite et quantite SUR l'icone (comme
+            // dans l'inventaire), et seulement la valeur en texte, sans pilule.
+            const ImVec4 txtCol = low ? Lerp(color, ImVec4(1.f, 1.f, 1.f, 1.f), 0.5f * pulse) : color;
+            const char* mcCount = countStr[0] ? countStr + 1 : (hasDura ? "" : value + (value[0] == 'x' ? 1 : 0));
+            const bool  bar = hasDura && it.damage > 0;
+            const float textW = hasDura ? ImGui::CalcTextSize(value).x : 0.f;
+            if (s.layout == 1) {                 // horizontal : icone, valeur centree dessous
+                if (!first) ImGui::SameLine(0.f, 10.f * armScale);
+                const float colW = (std::max)(iconPx, textW);
+                const float cx0  = ImGui::GetCursorPosX();
+                ImGui::BeginGroup();
+                ImGui::SetCursorPosX(cx0 + (colW - iconPx) * 0.5f);
+                const ImVec2 ip = ImGui::GetCursorScreenPos();
+                drawLabelOrIcon();
+                DrawMcOverlay(ip, iconPx, bar, animR[i], color, mcCount);
+                if (hasDura) {
+                    ImGui::SetCursorPosX(cx0 + (colW - textW) * 0.5f);
+                    OutlinedColorText(value, txtCol);
+                }
+                ImGui::EndGroup();
+            } else {                             // vertical : icone a gauche, valeur a droite
+                const float y0 = ImGui::GetCursorPosY();
+                ImGui::SetCursorPos(ImVec2(x0, y0));
+                const ImVec2 ip = ImGui::GetCursorScreenPos();
+                drawLabelOrIcon();
+                DrawMcOverlay(ip, iconPx, bar, animR[i], color, mcCount);
+                if (hasDura) {
+                    ImGui::SetCursorPos(ImVec2(x0 + iconPx + 6.f * armScale, y0 + (iconPx - lineH0) * 0.5f));
+                    OutlinedColorText(value, txtCol);
+                }
+                ImGui::SetCursorPos(ImVec2(x0, y0 + iconPx + 2.f * armScale));
+            }
+        } else if (s.layout == 1) {              // horizontal : une colonne par piece (elements centres)
             if (!first) ImGui::SameLine(0.f, 14.f * armScale);
             const bool  iconElem = canIcon || previewIcon;
             const float topW = iconElem ? iconPx : ImGui::CalcTextSize(lbl).x;
