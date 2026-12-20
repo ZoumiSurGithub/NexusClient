@@ -15,9 +15,8 @@ namespace Credits {
     constexpr const char* kRepoUrl = "https://github.com/ZoumiSurGithub/NexusClient";
     constexpr const char* kSiteUrl = "https://nexusmcbe.net";
     constexpr const char* kDiscordUrl = "https://discord.gg/9Z5tJ7vBaf";          // Discord de Nexus Client
-    // Discord de Nexus Network. Vide tant que le lien n'est pas connu : le bouton de la
-    // Rich Presence mene alors au site (kSiteUrl).
-    constexpr const char* kNetworkDiscordUrl = "";
+    // Discord de Nexus Network. S'il est vide, le bouton de la Rich Presence mene au site (kSiteUrl).
+    constexpr const char* kNetworkDiscordUrl = "https://discord.gg/nexusmcbe";
     // Dans l'ordre d'affichage.
     constexpr Person kPeople[] = {
         { "Zoumi",              "Créateur",   "Idée, direction, signatures du jeu et tests", "https://github.com/ZoumiSurGithub",
