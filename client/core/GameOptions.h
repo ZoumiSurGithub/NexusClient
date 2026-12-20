@@ -73,6 +73,12 @@ namespace GameOptions {
     // nouveau texte (identique si rien a changer). Expose pour les tests.
     std::string EditGlobalPacks(const std::string& json, bool wanted);
 
+    // Pack "Nexus Reticule" : masque le reticule du jeu (sous celui de Nexus). Pris en compte par
+    // Minecraft au demarrage seulement.
+    bool SyncCrosshairPack(const std::filesystem::path& optionsTxt, bool wanted);
+    // true si global_resource_packs.json (a cote de cet options.txt) active ce pack.
+    bool CrosshairPackListed(const std::filesystem::path& optionsTxt);
+
     // true si le boost est actuellement en place dans ce fichier (sauvegarde presente).
     bool IsApplied(const std::filesystem::path& optionsTxt);
 
@@ -83,6 +89,11 @@ namespace GameOptions {
     BoostChoices LoadChoices();
     // Applique les choix a tous les options.txt trouves. A appeler quand Minecraft est ferme.
     SyncResult SyncAll(const BoostChoices& c, bool keepBackup = false);
+    // [crosshair] de client.ini : reticule Nexus actif ET "masquer le reticule du jeu".
+    bool LoadHideCrosshair();
+    // Installe / retire le pack "Nexus Reticule" partout. Renvoie le nombre d'echecs.
+    int  SyncCrosshairAll(bool hide);
+    bool AnyCrosshairPackListed();
     // true si au moins un options.txt porte deja le boost.
     bool AnyApplied();
 #endif

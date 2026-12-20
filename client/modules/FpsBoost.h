@@ -14,5 +14,7 @@ namespace FpsBoost {
     bool ReducedFx();     // animations de Nexus a couper (= boost actif)
     bool GameApplied();   // options.txt portait deja le boost au demarrage de Nexus
     int  OptionsFiles();
-    bool PendingRestart();  // des reglages du jeu attendent un redemarrage de Minecraft  // nombre d'options.txt trouves (0 = dossier de Minecraft introuvable)
+    bool PendingRestart();
+    // Reticule Nexus : le reticule du jeu etait-il masque (pack "Nexus Reticule") au demarrage ?
+    bool CrosshairHiddenAtLaunch();  // des reglages du jeu attendent un redemarrage de Minecraft  // nombre d'options.txt trouves (0 = dossier de Minecraft introuvable)
 }

@@ -764,8 +764,13 @@ namespace {
             RowLabel("Opacité"); ImGui::SliderFloat("##chalpha", &s.crosshairColor[3], 0.2f, 1.f, "%.2f");
         }
         RowToggle("Contour noir", &s.crosshairOutline);
+        RowToggle("Masquer le réticule du jeu", &s.crosshairHideVanilla);
         ImGui::PushTextWrapPos(0.f);
-        ImGui::TextDisabled("Se dessine par-dessus le réticule du jeu, seulement en jeu (pas dans l'inventaire ni le chat).");
+        if (s.crosshairHideVanilla && !FpsBoost::CrosshairHiddenAtLaunch())
+            ImGui::TextColored(ImVec4(1.f, 0.78f, 0.3f, 1.f), "Relance Minecraft (via le launcher) pour retirer le réticule du jeu.");
+        else if (!s.crosshairHideVanilla && FpsBoost::CrosshairHiddenAtLaunch())
+            ImGui::TextColored(ImVec4(1.f, 0.78f, 0.3f, 1.f), "Le réticule du jeu reviendra au prochain lancement de Minecraft.");
+        ImGui::TextDisabled("Affiché seulement en jeu (pas dans l'inventaire ni le chat).");
         ImGui::PopTextWrapPos();
     }
 

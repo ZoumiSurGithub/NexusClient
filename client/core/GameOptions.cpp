@@ -324,70 +324,130 @@ namespace {
     }
 }
 
-std::string GameOptions::EditGlobalPacks(const std::string& json, bool wanted) {
-    std::string s = json;
-    size_t lb = s.find('[');
-    if (lb == std::string::npos) { s = "[]"; lb = 0; }
-    const size_t at = s.find(kPackUuid);
-    if (wanted) {
-        if (at != std::string::npos) {
-            // Deja present : on remet l'entree a jour si sa version a change (nouvelle version du pack).
-            const size_t cb = s.find('}', at);
-            if (cb != std::string::npos && s.find("1, 2, 0", at) < cb) return json;
-            return EditGlobalPacks(EditGlobalPacks(json, false), true);
+namespace {
+    // Ajoute / retire l'entree {pack_id, version} d'un pack dans le texte d'un
+    // global_resource_packs.json. ver = "1, 2, 0" (format ecrit par Minecraft).
+    std::string EditPackEntry(const std::string& json, const char* uuid, const char* ver, bool wanted) {
+        std::string s = json;
+        size_t lb = s.find('[');
+        if (lb == std::string::npos) { s = "[]"; lb = 0; }
+        const size_t at = s.find(uuid);
+        if (wanted) {
+            if (at != std::string::npos) {
+                // Deja present : on remet l'entree a jour si sa version a change (nouvelle version du pack).
+                const size_t cb = s.find('}', at);
+                if (cb != std::string::npos && s.find(ver, at) < cb) return json;
+                return EditPackEntry(EditPackEntry(json, uuid, ver, false), uuid, ver, true);
+            }
+            // En tete de liste = priorite la plus haute.
+            size_t next = s.find_first_not_of(" \t\r\n", lb + 1);
+            const bool empty = next == std::string::npos || s[next] == ']';
+            const std::string entry = std::string("\n  {\n    \"pack_id\" : \"") + uuid +
+                                      "\",\n    \"version\" : [ " + ver + " ]\n  }" + (empty ? "\n" : ",");
+            s.insert(lb + 1, entry);
+            return s;
         }
-        // En tete de liste = priorite la plus haute.
-        size_t next = s.find_first_not_of(" \t\r\n", lb + 1);
-        const bool empty = next == std::string::npos || s[next] == ']';
-        const std::string entry = std::string("\n  {\n    \"pack_id\" : \"") + kPackUuid +
-                                  "\",\n    \"version\" : [ 1, 2, 0 ]\n  }" + (empty ? "\n" : ",");
-        s.insert(lb + 1, entry);
+        if (at == std::string::npos) return json;         // deja absent
+        size_t ob = s.rfind('{', at), cb = s.find('}', at);
+        if (ob == std::string::npos || cb == std::string::npos) return json;
+        size_t end = cb + 1;
+        // Retire la virgule qui suit l'objet, sinon celle qui le precede.
+        size_t k = s.find_first_not_of(" \t\r\n", end);
+        if (k != std::string::npos && s[k] == ',') end = k + 1;
+        else {
+            size_t p = ob;
+            while (p > 0 && (s[p - 1] == ' ' || s[p - 1] == '\t' || s[p - 1] == '\r' || s[p - 1] == '\n')) --p;
+            if (p > 0 && s[p - 1] == ',') ob = p - 1;
+        }
+        s.erase(ob, end - ob);
         return s;
     }
-    if (at == std::string::npos) return json;         // deja absent
-    size_t ob = s.rfind('{', at), cb = s.find('}', at);
-    if (ob == std::string::npos || cb == std::string::npos) return json;
-    size_t end = cb + 1;
-    // Retire la virgule qui suit l'objet, sinon celle qui le precede.
-    size_t k = s.find_first_not_of(" \t\r\n", end);
-    if (k != std::string::npos && s[k] == ',') end = k + 1;
-    else {
-        size_t p = ob;
-        while (p > 0 && (s[p - 1] == ' ' || s[p - 1] == '\t' || s[p - 1] == '\r' || s[p - 1] == '\n')) --p;
-        if (p > 0 && s[p - 1] == ',') ob = p - 1;
+
+    // Installe (fichiers + entree globale) ou retire un pack, pour le com.mojang de cet options.txt.
+    bool SyncOnePack(const fs::path& optionsTxt, bool wanted, const char* packDir, const char* uuid,
+                     const char* ver, bool (*install)(const fs::path&)) {
+        std::error_code ec;
+        const fs::path mcpe = optionsTxt.parent_path();             // ...\com.mojang\minecraftpe
+        const fs::path comMojang = mcpe.parent_path();
+        // Dossiers ou Minecraft cherche les packs : celui du compte, et "Shared" (version GDK).
+        std::vector<fs::path> packRoots{ comMojang / "resource_packs" };
+        const fs::path shared = comMojang.parent_path().parent_path().parent_path() / "Shared" / "games" / "com.mojang";
+        if (fs::is_directory(shared, ec) && !fs::equivalent(shared, comMojang, ec))
+            packRoots.push_back(shared / "resource_packs");
+
+        bool ok = true;
+        for (const auto& root : packRoots) {
+            const fs::path dir = root / packDir;
+            if (wanted) ok = install(dir) && ok;
+            else if (fs::exists(dir, ec)) { fs::remove_all(dir, ec); if (ec) ok = false; }
+        }
+
+        const fs::path g = mcpe / "global_resource_packs.json";
+        std::string text = "[]";
+        if (fs::exists(g, ec)) {
+            std::ifstream in(g, std::ios::binary);
+            std::stringstream ss; ss << in.rdbuf(); text = ss.str();
+        } else if (!wanted) {
+            return ok;
+        }
+        const std::string edited = EditPackEntry(text, uuid, ver, wanted);
+        if (edited != text) ok = WriteText(g, edited) && ok;
+        return ok;
     }
-    s.erase(ob, end - ob);
-    return s;
+}
+
+std::string GameOptions::EditGlobalPacks(const std::string& json, bool wanted) {
+    return EditPackEntry(json, kPackUuid, "1, 2, 0", wanted);
 }
 
 bool GameOptions::SyncPack(const fs::path& optionsTxt, bool wanted) {
-    std::error_code ec;
-    const fs::path mcpe = optionsTxt.parent_path();             // ...\com.mojang\minecraftpe
-    const fs::path comMojang = mcpe.parent_path();
-    // Dossiers ou Minecraft cherche les packs : celui du compte, et "Shared" (version GDK).
-    std::vector<fs::path> packRoots{ comMojang / "resource_packs" };
-    const fs::path shared = comMojang.parent_path().parent_path().parent_path() / "Shared" / "games" / "com.mojang";
-    if (fs::is_directory(shared, ec) && !fs::equivalent(shared, comMojang, ec))
-        packRoots.push_back(shared / "resource_packs");
+    return SyncOnePack(optionsTxt, wanted, kPackDir, kPackUuid, "1, 2, 0", &InstallPackFiles);
+}
 
-    bool ok = true;
-    for (const auto& root : packRoots) {
-        const fs::path dir = root / kPackDir;
-        if (wanted) ok = InstallPackFiles(dir) && ok;
-        else if (fs::exists(dir, ec)) { fs::remove_all(dir, ec); if (ec) ok = false; }
-    }
+// ---- Pack de ressources "Nexus Reticule" --------------------------------------------------
+// Le reticule du jeu (textures/ui/cross_hair.png) remplace par une image transparente : sinon
+// il reste visible sous le reticule personnalise de Nexus (deux reticules decales l'un de l'autre).
+// Comme tout pack, Minecraft ne le lit qu'au demarrage.
+namespace {
+    constexpr const char* kCrossUuid       = "4a9c1e72-5d3b-4f86-b0e1-7c2d9a3f6b15";
+    constexpr const char* kCrossModuleUuid = "d81f3b6e-2a4c-4e97-8f05-6b9e1c7a2d34";
+    constexpr const char* kCrossDir        = "NexusReticule";
+    constexpr const char* kCrossVer        = "1, 0, 0";
+    // PNG 16x16 entierement transparent.
+    const unsigned char kTransparentPng[] = {
+        0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,0x00,0x00,0x00,0x0D,0x49,0x48,0x44,0x52,0x00,0x00,0x00,0x10,
+        0x00,0x00,0x00,0x10,0x08,0x06,0x00,0x00,0x00,0x1F,0xF3,0xFF,0x61,0x00,0x00,0x00,0x12,0x49,0x44,0x41,
+        0x54,0x78,0xDA,0x63,0x60,0x18,0x05,0xA3,0x60,0x14,0x8C,0x02,0x08,0x00,0x00,0x04,0x10,0x00,0x01,0xAF,
+        0x45,0x88,0x2C,0x00,0x00,0x00,0x00,0x49,0x45,0x4E,0x44,0xAE,0x42,0x60,0x82,
+    };
 
-    const fs::path g = mcpe / "global_resource_packs.json";
-    std::string text = "[]";
-    if (fs::exists(g, ec)) {
-        std::ifstream in(g, std::ios::binary);
-        std::stringstream ss; ss << in.rdbuf(); text = ss.str();
-    } else if (!wanted) {
+    bool InstallCrosshairPack(const fs::path& dir) {
+        std::error_code ec;
+        fs::create_directories(dir / "textures" / "ui", ec);
+        if (ec) return false;
+        const std::string manifest = std::string("{\n  \"format_version\": 2,\n  \"header\": {\n"
+            "    \"name\": \"Nexus Reticule\",\n"
+            "    \"description\": \"Masque le reticule du jeu quand celui de Nexus est actif (installe par Nexus)\",\n"
+            "    \"uuid\": \"") + kCrossUuid + "\",\n    \"version\": [" + kCrossVer + "],\n"
+            "    \"min_engine_version\": [1, 21, 0]\n  },\n  \"modules\": [\n    {\n"
+            "      \"type\": \"resources\",\n      \"uuid\": \"" + kCrossModuleUuid + "\",\n"
+            "      \"version\": [" + kCrossVer + "]\n    }\n  ]\n}\n";
+        bool ok = WriteText(dir / "manifest.json", manifest);
+        ok = WriteText(dir / "textures" / "ui" / "cross_hair.png",
+                       std::string(reinterpret_cast<const char*>(kTransparentPng), sizeof(kTransparentPng))) && ok;
         return ok;
     }
-    const std::string edited = EditGlobalPacks(text, wanted);
-    if (edited != text) ok = WriteText(g, edited) && ok;
-    return ok;
+}
+
+bool GameOptions::SyncCrosshairPack(const fs::path& optionsTxt, bool wanted) {
+    return SyncOnePack(optionsTxt, wanted, kCrossDir, kCrossUuid, kCrossVer, &InstallCrosshairPack);
+}
+
+bool GameOptions::CrosshairPackListed(const fs::path& optionsTxt) {
+    std::ifstream in(optionsTxt.parent_path() / "global_resource_packs.json", std::ios::binary);
+    if (!in) return false;
+    std::stringstream ss; ss << in.rdbuf();
+    return ss.str().find(kCrossUuid) != std::string::npos;
 }
 
 bool GameOptions::Matches(const fs::path& optionsTxt,
@@ -475,6 +535,23 @@ GameOptions::SyncResult GameOptions::SyncAll(const BoostChoices& c, bool keepBac
         if (!SyncPack(f, c.enabled && c.pack)) ++r.failed;
     }
     return r;
+}
+
+bool GameOptions::LoadHideCrosshair() {
+    const std::wstring ini = (KnownFolder(FOLDERID_RoamingAppData) / L"Nexus" / L"client.ini").wstring();
+    return GetPrivateProfileIntW(L"crosshair", L"enabled", 0, ini.c_str()) != 0 &&
+           GetPrivateProfileIntW(L"crosshair", L"hide_vanilla", 1, ini.c_str()) != 0;
+}
+
+int GameOptions::SyncCrosshairAll(bool hide) {
+    int failed = 0;
+    for (const auto& f : FindOptionsFiles()) if (!SyncCrosshairPack(f, hide)) ++failed;
+    return failed;
+}
+
+bool GameOptions::AnyCrosshairPackListed() {
+    for (const auto& f : FindOptionsFiles()) if (CrosshairPackListed(f)) return true;
+    return false;
 }
 
 bool GameOptions::AnyApplied() {

@@ -589,6 +589,7 @@ void LoadSettingsFile(const std::wstring& f) {
     s.crosshairColor[3] = ReadFloat(f_, L"crosshair", L"color_a", s.crosshairColor[3]);
     s.crosshairAccent = ReadInt(f_, L"crosshair", L"accent", s.crosshairAccent) != 0;
     s.crosshairOutline = ReadInt(f_, L"crosshair", L"outline", s.crosshairOutline) != 0;
+    s.crosshairHideVanilla = ReadInt(f_, L"crosshair", L"hide_vanilla", s.crosshairHideVanilla) != 0;
     s.itemCountEnabled = ReadInt(f_, L"item_count", L"enabled", s.itemCountEnabled) != 0;
     s.itemCountX = ReadFloat(f_, L"item_count", L"x", s.itemCountX);
     s.itemCountY = ReadFloat(f_, L"item_count", L"y", s.itemCountY);
@@ -996,6 +997,7 @@ void SaveSettingsFile(const std::wstring& f) {
     WriteVal(f_, L"crosshair", L"color_a", n(s.crosshairColor[3]));
     WriteVal(f_, L"crosshair", L"accent", b(s.crosshairAccent));
     WriteVal(f_, L"crosshair", L"outline", b(s.crosshairOutline));
+    WriteVal(f_, L"crosshair", L"hide_vanilla", b(s.crosshairHideVanilla));
     WriteVal(f_, L"item_count", L"enabled", b(s.itemCountEnabled));
     WriteVal(f_, L"item_count", L"x", n(s.itemCountX));
     WriteVal(f_, L"item_count", L"y", n(s.itemCountY));
