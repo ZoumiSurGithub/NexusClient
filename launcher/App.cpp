@@ -23,6 +23,7 @@
 #include "Launcher.h"
 #include "Credits.h"   // credits partages avec le client
 #include "Updater.h"
+#include "Presence.h"   // Rich Presence Discord du launcher
 #include "version.h"
 #include "stb_image.h" // decodage des logos serveurs (implementation dans StbImageLauncher.cpp)
 
@@ -1502,6 +1503,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     app.cfg = Launcher::LoadConfig(exeDir);
     app.Refresh();
     app.StartNexusStatus();
+    Presence::Start();
     app.log.Info(L"Pret. Choisis une version et clique sur Lancer.");
 
     bool running = true;
@@ -1548,6 +1550,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     if (app.fetchThread.joinable()) app.fetchThread.join();
     app.quitting = true;
     if (app.nexusThread.joinable()) app.nexusThread.join();
+    Presence::Stop();                                     // efface la presence Discord du launcher
 
     Launcher::ClearCache(app.cfg);                        // efface les caches temporaires a la fermeture
 

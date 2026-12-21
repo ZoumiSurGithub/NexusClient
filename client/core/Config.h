@@ -147,9 +147,6 @@ struct Offsets {
     unsigned int actorOwnerHash = 0x85B93800u;
 };
 
-constexpr const char* kDiscordClientId = "1570931183657685075";   // application Discord "Nexus"
-constexpr const char* kDiscordImage = "discord_nexus";   // Art Asset du logo Nexus
-
 struct Settings {
     // HUD d'armure
     bool  armorEnabled = false;
