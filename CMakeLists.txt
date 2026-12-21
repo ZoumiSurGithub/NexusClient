@@ -114,6 +114,7 @@ add_library(Nexus SHARED
     client/modules/ChatOverlay.cpp
     client/modules/Network.cpp
     client/modules/DiscordRPC.cpp
+    client/core/DiscordIpc.cpp
     client/modules/Screenshot.cpp
     client/modules/Waypoints.cpp
     client/modules/Cooldowns.cpp
@@ -150,7 +151,9 @@ add_executable(NexusLauncher WIN32
     launcher/Launcher.cpp
     launcher/Updater.cpp
     launcher/StbImageLauncher.cpp
+    launcher/Presence.cpp
     client/core/GameOptions.cpp
+    client/core/DiscordIpc.cpp
     launcher/launcher.rc)
 target_include_directories(NexusLauncher PRIVATE client third_party ${CMAKE_BINARY_DIR}/generated)
 target_compile_definitions(NexusLauncher PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)

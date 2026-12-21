@@ -24,6 +24,7 @@
 #include "modules/ChatSender.h"
 #include "modules/ChatOverlay.h"
 #include "modules/DiscordRPC.h"
+#include "core/DiscordIpc.h"
 #include "modules/Network.h"
 #include "modules/Screenshot.h"
 #include "modules/FpsBoost.h"
@@ -1871,7 +1872,7 @@ namespace {
             ImGui::Dummy({ 0.f, 2.f });
             const ImVec2 p = ImGui::GetCursorScreenPos();
             const float lhBtn = ImGui::GetTextLineHeight();
-            const float btnH = lhBtn + 12.f, btnZone = s.discordButtons ? DiscordRPC::kButtonCount * (btnH + 6.f) + 4.f : 0.f;
+            const float btnH = lhBtn + 12.f, btnZone = s.discordButtons ? DiscordIpc::kButtonCount * (btnH + 6.f) + 4.f : 0.f;
             const float w = ImGui::GetContentRegionAvail().x, h = 92.f + btnZone;
             ImDrawList* dl = ImGui::GetWindowDrawList();
             dl->AddRectFilled(p, p + ImVec2(w, h), IM_COL32(30, 31, 34, 255), 8.f);   // fond Discord
@@ -1886,9 +1887,9 @@ namespace {
             if (!state.empty()) dl->AddText({ tx, p.y + 16.f + 2 * lh }, IM_COL32(181, 186, 193, 255), state.c_str());
             // Boutons, empiles comme sur le profil Discord (visibles seulement par tes amis)
             if (s.discordButtons) {
-                const DiscordRPC::Button* b = DiscordRPC::Buttons();
+                const DiscordIpc::Button* b = DiscordIpc::Buttons();
                 float by = p.y + 92.f;
-                for (int i = 0; i < DiscordRPC::kButtonCount; ++i, by += btnH + 6.f) {
+                for (int i = 0; i < DiscordIpc::kButtonCount; ++i, by += btnH + 6.f) {
                     const ImVec2 b0(p.x + 10.f, by), b1(p.x + w - 10.f, by + btnH);
                     dl->AddRectFilled(b0, b1, IM_COL32(78, 80, 88, 255), 4.f);
                     const ImVec2 ts = ImGui::CalcTextSize(b[i].label);

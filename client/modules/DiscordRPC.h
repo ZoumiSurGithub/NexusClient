@@ -10,9 +10,4 @@ namespace DiscordRPC {
     std::string Status();    // etat de la connexion, pour le menu
     void Preview(std::string& details, std::string& state, std::string& hover); // ce qui est affiche
 
-    // Boutons sous la presence : Discord de Nexus Client, et Discord de Nexus Network
-    // (ou son site tant que l'invitation n'est pas renseignee dans Credits.h).
-    struct Button { const char* label; const char* url; };
-    constexpr int kButtonCount = 2;
-    const Button* Buttons();
 }
